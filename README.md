@@ -252,5 +252,5 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 
 ## 16. Project Notes & Licensing
 
-- **Repository License**: No standalone `LICENSE` file is currently present in the repository root. All source code and assets belong to **Alking.ai** unless an explicit open-source license is added.
+- **Repository License**: Released under the MIT License. See the `LICENSE` file in the repository root. All source code and assets belong to **Alking.ai**.
 - **Commit / Branch Hygiene**: Keep `.env`, `node_modules/`, `dist/`, `.alking-data/`, `.alking-tmp/`, and Android build artifacts untracked via `.gitignore`.

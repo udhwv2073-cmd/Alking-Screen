@@ -33,16 +33,14 @@ for (const file of files) {
   console.log(`  - ${file}`);
 }
 
-const tsxBin = path.resolve(
-  'node_modules',
-  '.bin',
-  process.platform === 'win32' ? 'tsx.cmd' : 'tsx',
-);
-const runner = fs.existsSync(tsxBin) ? tsxBin : 'tsx';
+// Run the tsx CLI with node directly so paths with spaces work on Windows
+// without a shell.
+const tsxCli = path.resolve('node_modules', 'tsx', 'dist', 'cli.mjs');
+const runnerArgs = fs.existsSync(tsxCli) ? [tsxCli, '--test', ...files] : ['--test', ...files];
+const runner = fs.existsSync(tsxCli) ? process.execPath : 'tsx';
 
-const result = spawnSync(runner, ['--test', ...files], {
+const result = spawnSync(runner, runnerArgs, {
   stdio: 'inherit',
-  shell: process.platform === 'win32',
 });
 
 process.exit(result.status ?? 1);

@@ -1,5 +1,5 @@
 {
-  "name": "Alking Camera AI",
+  "name": "Alking Screen",
   "description": "Dedicated mobile screen recorder with Android MediaProjection and iOS ReplayKit native integration, explicit consent, local recordings library, and EN/DE/AR RTL support.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
