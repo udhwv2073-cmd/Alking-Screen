@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildRecorderCapabilities,
+  computeTotalRecordingsBytes,
   computeVideoBitrate,
   formatBytes,
   formatDuration,
+  formatRecordingDate,
   getFileExtensionForMime,
   selectSupportedMimeType,
 } from './config';
@@ -27,7 +29,7 @@ test('selectSupportedMimeType picks first supported codec and returns null if no
   assert.equal(selectSupportedMimeType(() => false), null);
 });
 
-test('formatDuration and formatBytes produce clean human-readable output', () => {
+test('formatDuration, formatBytes, formatRecordingDate, and total byte sum work cleanly', () => {
   assert.equal(formatDuration(0), '00:00');
   assert.equal(formatDuration(65_000), '01:05');
   assert.equal(formatDuration(3_723_000), '01:02:03');
@@ -38,6 +40,22 @@ test('formatDuration and formatBytes produce clean human-readable output', () =>
   assert.equal(formatBytes(2.5 * 1024 * 1024 * 1024), '2.50 GB');
   assert.equal(getFileExtensionForMime('video/mp4;codecs=avc1'), 'mp4');
   assert.equal(getFileExtensionForMime('video/webm;codecs=vp9,opus'), 'webm');
+
+  assert.equal(formatRecordingDate(0, 'en'), '');
+  assert.equal(formatRecordingDate(Number.NaN, 'ar'), '');
+  assert.ok(formatRecordingDate(1_735_000_000_000, 'en').length > 4);
+  assert.ok(formatRecordingDate(1_735_000_000_000, 'de').length > 4);
+  assert.ok(formatRecordingDate(1_735_000_000_000, 'ar').length > 4);
+
+  assert.equal(
+    computeTotalRecordingsBytes([
+      { sizeBytes: 1024 },
+      { sizeBytes: 2048 },
+      { sizeBytes: -5 },
+      { sizeBytes: Number.NaN },
+    ]),
+    3072,
+  );
 });
 
 test('buildRecorderCapabilities honestly distinguishes web, mobile browser, Android, and iOS', () => {

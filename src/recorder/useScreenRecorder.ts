@@ -131,6 +131,11 @@ export function useScreenRecorder() {
   const [countdownRemaining, setCountdownRemaining] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [recordings, setRecordings] = useState<RecordingMetadata[]>([]);
+  const [isLoadingRecordings, setIsLoadingRecordings] = useState(true);
+  const [recordingsError, setRecordingsError] = useState<string | null>(null);
+  const [recentlyCompletedRecording, setRecentlyCompletedRecording] =
+    useState<RecordingMetadata | null>(null);
+  const completedTimerRef = useRef<number | null>(null);
   const [activeAudioStatus, setActiveAudioStatus] = useState<{
     hasMic: boolean;
     hasInternal: boolean;
@@ -138,6 +143,25 @@ export function useScreenRecorder() {
   const [events, setEvents] = useState<RecorderLifecycleEvent[]>(() => [
     makeEvent('state', 'Screen recorder engine initialized'),
   ]);
+
+  const dismissCompletedNotice = useCallback(() => {
+    if (completedTimerRef.current !== null) {
+      window.clearTimeout(completedTimerRef.current);
+      completedTimerRef.current = null;
+    }
+    setRecentlyCompletedRecording(null);
+  }, []);
+
+  const markRecentlyCompleted = useCallback((item: RecordingMetadata) => {
+    if (completedTimerRef.current !== null) {
+      window.clearTimeout(completedTimerRef.current);
+    }
+    setRecentlyCompletedRecording(item);
+    completedTimerRef.current = window.setTimeout(() => {
+      setRecentlyCompletedRecording(null);
+      completedTimerRef.current = null;
+    }, 9000);
+  }, []);
 
   const appendEvent = useCallback(
     (type: RecorderLifecycleEvent['type'], message: string) => {
@@ -217,6 +241,8 @@ export function useScreenRecorder() {
   );
 
   const refreshRecordings = useCallback(async () => {
+    setIsLoadingRecordings(true);
+    setRecordingsError(null);
     const bridge = detectNativeRecorderBridge();
     if (bridge.detected && bridge.plugin && bridge.engine) {
       try {
@@ -229,11 +255,12 @@ export function useScreenRecorder() {
         setRecordings(normalized);
         return;
       } catch (err) {
-        appendEvent(
-          'storage',
-          err instanceof Error ? err.message : 'Unable to read native recordings.',
-        );
+        const mapped = mapRecorderError(err);
+        setRecordingsError(mapped.message);
+        appendEvent('storage', mapped.message);
         return;
+      } finally {
+        setIsLoadingRecordings(false);
       }
     }
 
@@ -241,10 +268,11 @@ export function useScreenRecorder() {
       const items = await listLocalRecordings();
       setRecordings(items.filter(isValidRecordingMetadata));
     } catch (err) {
-      appendEvent(
-        'storage',
-        err instanceof Error ? err.message : 'Unable to read local recordings.',
-      );
+      const mapped = mapRecorderError(err);
+      setRecordingsError(mapped.message);
+      appendEvent('storage', mapped.message);
+    } finally {
+      setIsLoadingRecordings(false);
     }
   }, [appendEvent]);
 
@@ -352,6 +380,7 @@ export function useScreenRecorder() {
           if (disposed) return;
           const valid = normalizeNativeRecordingFile(payload.file, bridge.engine!);
           if (valid) {
+            markRecentlyCompleted(valid);
             appendEvent(
               'storage',
               `Saved recording (${valid.width}×${valid.height})`,
@@ -421,6 +450,9 @@ export function useScreenRecorder() {
       if (orphanTimer !== null) {
         window.clearTimeout(orphanTimer);
       }
+      if (completedTimerRef.current !== null) {
+        window.clearTimeout(completedTimerRef.current);
+      }
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       handles.forEach((handle) => void handle.remove().catch(() => {}));
       clearTimers();
@@ -429,6 +461,7 @@ export function useScreenRecorder() {
   }, [
     appendEvent,
     clearTimers,
+    markRecentlyCompleted,
     refreshRecordings,
     refreshStorageAndCapabilities,
     syncNativeState,
@@ -532,6 +565,7 @@ export function useScreenRecorder() {
       setElapsedMs(0);
       setActiveAudioStatus({ hasMic: false, hasInternal: false });
       dispatch({ type: 'COMPLETE' });
+      markRecentlyCompleted(metadata);
       appendEvent(
         'storage',
         `Saved recording locally (${metadata.width}×${metadata.height})`,
@@ -551,6 +585,7 @@ export function useScreenRecorder() {
     capabilities.engine,
     clearElapsedTimer,
     dispatch,
+    markRecentlyCompleted,
     refreshRecordings,
     refreshStorageAndCapabilities,
   ]);
@@ -656,7 +691,14 @@ export function useScreenRecorder() {
     } finally {
       startInFlightRef.current = false;
     }
-  }, [appendEvent, clearElapsedTimer, dispatch, settings, stopRecording]);
+  }, [
+    appendEvent,
+    capabilities.supportsInternalAudio,
+    clearElapsedTimer,
+    dispatch,
+    settings,
+    stopRecording,
+  ]);
 
   const startRecordingFlow = useCallback(() => {
     const currentState = snapshotRef.current.state;
@@ -672,6 +714,8 @@ export function useScreenRecorder() {
     ) {
       return;
     }
+
+    dismissCompletedNotice();
 
     if (!capabilities.supportsScreenCapture) {
       dispatch({
@@ -708,6 +752,7 @@ export function useScreenRecorder() {
     capabilities.isSecureContext,
     capabilities.supportsScreenCapture,
     clearCountdownTimer,
+    dismissCompletedNotice,
     dispatch,
     launchCapture,
     settings.countdownSeconds,
@@ -875,6 +920,9 @@ export function useScreenRecorder() {
     settings,
     capabilities,
     recordings,
+    isLoadingRecordings,
+    recordingsError,
+    recentlyCompletedRecording,
     activeAudioStatus,
     events,
     startRecordingFlow,
@@ -887,6 +935,8 @@ export function useScreenRecorder() {
     downloadRecording,
     shareRecording,
     deleteRecording,
+    refreshRecordings,
+    dismissCompletedNotice,
     refreshStorageAndCapabilities,
   };
 }

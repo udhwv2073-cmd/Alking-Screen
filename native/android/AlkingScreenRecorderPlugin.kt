@@ -14,6 +14,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Base64
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
@@ -31,8 +34,6 @@ import com.getcapacitor.annotation.PermissionCallback
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -52,6 +53,71 @@ import java.util.concurrent.RejectedExecutionException
  *    and finalized file verification before resolving (bounded 8s timeout).
  *  - shareRecording() grants temporary read permission via FileProvider + ClipData.
  */
+internal object RecordingPathValidator {
+    private val SAFE_RECORDING_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,80}$")
+
+    fun isSafeRecordingId(rawId: String?): Boolean {
+        if (rawId.isNullOrBlank()) return false
+
+        // Defense-in-depth: reject if URL-decoding alters the identifier or reveals traversal.
+        val decoded = try {
+            URLDecoder.decode(rawId, "UTF-8")
+        } catch (_: Exception) {
+            return false
+        }
+        if (decoded != rawId) return false
+        if (!SAFE_RECORDING_ID_REGEX.matches(rawId)) return false
+        if (rawId.contains("..") || rawId.contains('/') || rawId.contains('\\') || rawId.contains('\u0000')) {
+            return false
+        }
+        return true
+    }
+
+    private fun isSymbolicLinkCompat(file: File): Boolean {
+        return try {
+            val stat = Os.lstat(file.path)
+            OsConstants.S_ISLNK(stat.st_mode)
+        } catch (_: ErrnoException) {
+            false
+        } catch (_: LinkageError) {
+            // Host JVM unit tests without Android framework classes fall back to canonical path checks.
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun resolveRecordingFileInDir(baseDir: File, rawId: String?): File? {
+        if (!isSafeRecordingId(rawId)) return null
+        val safeId = rawId!!
+
+        return try {
+            val canonicalBase = baseDir.canonicalFile
+            val candidate = File(canonicalBase, "$safeId.mp4")
+
+            if (isSymbolicLinkCompat(candidate)) return null
+
+            val canonicalCandidate = candidate.canonicalFile
+            if (canonicalCandidate.path != candidate.path) return null
+
+            val canonicalParent = canonicalCandidate.parentFile?.canonicalFile ?: return null
+            if (canonicalParent != canonicalBase) return null
+
+            val basePrefix = if (canonicalBase.path.endsWith(File.separator)) {
+                canonicalBase.path
+            } else {
+                "${canonicalBase.path}${File.separator}"
+            }
+            if (!canonicalCandidate.path.startsWith(basePrefix)) return null
+            if (canonicalCandidate.name != "$safeId.mp4") return null
+
+            canonicalCandidate
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
 @CapacitorPlugin(
     name = "AlkingScreenRecorder",
     permissions = [
@@ -62,7 +128,6 @@ import java.util.concurrent.RejectedExecutionException
 class AlkingScreenRecorderPlugin : Plugin() {
 
     companion object {
-        private val SAFE_RECORDING_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,80}$")
         private const val STOP_TIMEOUT_MS = 8_000L
         private const val MAX_THUMBNAIL_LIST_COUNT = 24
         private const val MAX_THUMBNAIL_BASE64_CHARS = 48_000
@@ -458,41 +523,11 @@ class AlkingScreenRecorderPlugin : Plugin() {
     /**
      * Strictly validates a recording ID and confirms that the canonical file path
      * stays inside the dedicated AlkingRecordings directory (blocking path
-     * traversal, URL-encoded traversal, absolute paths, and symbolic links).
+     * traversal, URL-encoded traversal, absolute paths, and symbolic links) using
+     * Android API 23+ compatible APIs.
      */
     internal fun resolveRecordingFile(rawId: String?): File? {
-        if (rawId.isNullOrBlank()) return null
-
-        // Defense-in-depth: reject if decoding reveals traversal characters.
-        val decoded = try {
-            URLDecoder.decode(rawId, StandardCharsets.UTF_8.name())
-        } catch (_: Exception) {
-            return null
-        }
-        if (decoded != rawId) return null
-        if (!SAFE_RECORDING_ID_REGEX.matches(rawId)) return null
-        if (rawId.contains("..") || rawId.contains('/') || rawId.contains('\\') || rawId.contains('\u0000')) {
-            return null
-        }
-
-        return try {
-            val baseDir = getRecordingsDirectory()
-            val canonicalBase = baseDir.canonicalFile
-            val candidate = File(canonicalBase, "$rawId.mp4")
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (Files.isSymbolicLink(candidate.toPath())) return null
-            }
-
-            val canonicalCandidate = candidate.canonicalFile
-            val basePath = canonicalBase.toPath()
-            val candidatePath = canonicalCandidate.toPath()
-            if (!candidatePath.startsWith(basePath)) return null
-            if (canonicalCandidate.parentFile?.canonicalFile != canonicalBase) return null
-            canonicalCandidate
-        } catch (_: Exception) {
-            null
-        }
+        return RecordingPathValidator.resolveRecordingFileInDir(getRecordingsDirectory(), rawId)
     }
 
     private fun inspectVideoFile(file: File, includeThumbnail: Boolean = true): JSObject {

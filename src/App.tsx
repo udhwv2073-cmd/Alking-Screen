@@ -105,7 +105,7 @@ export default function App() {
 
   return (
     <div
-      className="relative flex min-h-[100dvh] w-full flex-col bg-[#050506] text-[#F5F5F2]"
+      className="relative flex h-[100dvh] w-full flex-col overflow-x-hidden bg-[#06070B] text-[#F4F5F7]"
       data-locale={locale}
       data-dir={localeConfig.dir}
       data-tab={activeTab}
@@ -114,7 +114,7 @@ export default function App() {
 
       <PhaseNotice message={notice} />
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden">
         {activeTab === 'record' && (
           <RecorderHomeScreen
             previewVideoRef={recorder.previewVideoRef}
@@ -126,20 +126,33 @@ export default function App() {
             settings={recorder.settings}
             capabilities={recorder.capabilities}
             activeAudioStatus={recorder.activeAudioStatus}
+            recentlyCompletedRecording={recorder.recentlyCompletedRecording}
             t={t}
             onStartRecording={recorder.startRecordingFlow}
             onStopRecording={() => void recorder.stopRecording()}
             onPauseRecording={recorder.pauseRecording}
             onResumeRecording={recorder.resumeRecording}
             onCancelCountdown={recorder.cancelCountdown}
+            onToggleMicrophone={() =>
+              recorder.updateSettings({
+                includeMicrophone: !recorder.settings.includeMicrophone,
+              })
+            }
             onOpenSettings={() => setActiveTab('settings')}
+            onOpenRecordings={() => setActiveTab('recordings')}
+            onDismissCompleted={recorder.dismissCompletedNotice}
           />
         )}
 
         {activeTab === 'recordings' && (
           <RecordingsScreen
             t={t}
+            locale={locale}
             recordings={recorder.recordings}
+            isLoading={recorder.isLoadingRecordings}
+            loadError={recorder.recordingsError}
+            onRetryLoad={() => void recorder.refreshRecordings()}
+            onGoToRecord={() => setActiveTab('record')}
             onPlay={(meta) => setSelectedRecording(meta)}
             onShare={(meta) => void handleShareRecording(meta)}
             onDownload={(meta) => void handleDownloadRecording(meta)}
@@ -152,6 +165,7 @@ export default function App() {
             t={t}
             settings={recorder.settings}
             capabilities={recorder.capabilities}
+            recordings={recorder.recordings}
             events={recorder.events}
             onUpdateSettings={recorder.updateSettings}
           />
@@ -169,6 +183,7 @@ export default function App() {
       <RecordingsPlaybackModal
         recording={selectedRecording}
         t={t}
+        locale={locale}
         onClose={() => setSelectedRecording(null)}
         onLoadUrl={recorder.loadRecordingObjectUrl}
         onShare={(meta) => void handleShareRecording(meta)}

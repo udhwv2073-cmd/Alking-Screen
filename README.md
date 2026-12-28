@@ -1,61 +1,256 @@
-# Alking Screen Recorder + Alking AI Studio (Phase 1.2 Foundation)
+# Alking Screen
 
-Dedicated screen recording application with a hardened backend, non-destructive project storage foundation, and native Android/iOS integration sources by **Alking.ai**.
+Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
 
-## Core Capabilities
+---
 
-- **Dedicated Screen Recorder UI**: `Record`, `Recordings`, and `Settings` tabs with consent-based local recording, playback modal, download, share, and delete.
-- **Localization & RTL**: Full **English (`en`)**, **German (`de`)**, and **Arabic (`ar`)** translations with automatic `dir="rtl"` for Arabic.
-- **Express Backend Foundation (`server.ts`, `server/`)**:
-  - `GET /api/health`
-  - `GET /api/capabilities`
-  - `GET /api/jobs`
-  - `POST /api/jobs`
-  - `GET /api/jobs/:id`
-  - `POST /api/jobs/:id/cancel`
-  - `POST /api/jobs/:id/retry`
-- **Strict No-Music Policy (`src/policy/audioPolicy.ts`)**: Excludes music, song, and beat-sync capabilities across schemas, API validation, job queue, and AI gateway (English, German, Arabic, encoded/escaped strings, fail-closed depth/circularity). Speech, voice recording, narration, dubbing, transcription, subtitles, silence detection, and non-musical SFX remain allowed.
-- **Non-Destructive Studio Foundation (`src/studio/`)**:
-  - Strict runtime schema validation (plain-object prototype checks, recursive param validation, finite/positive transforms, track-to-asset compatibility, recomputed duration consistency).
-  - IndexedDB v2 schema preserving legacy recording stores (`alking_camera_recordings_db`: `recordings_meta`, `recordings_blobs`) alongside new studio stores.
-  - Per-project serialized debounced autosave with stale-version protection and flush-on-unmount.
-  - Pure testable background job polling controller (`src/studio/jobPolling.ts`).
+## 1. Project Overview
 
-## Job Queue Retry Policy
+**Alking Screen** captures screen video locally after explicit operating-system consent, manages recordings directly on the device, and enforces strict security, truthfulness, and privacy guarantees:
 
-`server/jobs/queue.ts` implements a single-process background queue with explicit retry semantics:
+- **Native Android Capture (`android/`, `native/android/`)**: Uses Android `MediaProjection` + `ScreenRecordForegroundService` with foreground notification controls (`Pause`, `Resume`, `Stop`), temporary `.part` -> atomic `.mp4` finalization, `MediaMetadataRetriever` thumbnails, and `FileProvider` sharing.
+- **Desktop Web Capture (`src/recorder/webScreenRecorderEngine.ts`)**: Uses standard `navigator.mediaDevices.getDisplayMedia`, `MediaRecorder`, optional Web Audio microphone mixing, and local IndexedDB (`alking_camera_recordings_db`) persistence.
+- **Truthful Capability Reporting**: Never fakes native capture inside mobile browsers and never advertises Android internal device audio while disabled.
+- **Stage Status**: Phase 2.1.2 (Android API 23–25 path-validation compatibility, dev server stabilization, UI/UX refresh, and documentation). Video editing / AI Studio workflows (Phase 3) are intentionally deferred.
 
-- `maxRetries` (clamped `0..3`) is the maximum number of **additional** automatic execution attempts after the initial attempt (total automatic attempts = `1 + maxRetries`).
-- `attempts` tracks the exact number of execution attempts started.
-- Failed jobs (handler errors or timeouts) auto-retry only while `attempts <= maxRetries` and the server is not shutting down.
-- Cancelled jobs **never** retry automatically.
-- Per-job execution locking (`activeJobIds`) prevents overlapping executions of the same job ID during automatic or manual retries.
-- Temporary directory creation and cleanup execute inside protected `try/catch/finally` guards so failures cannot leak `activeCount` or locks.
+---
 
-> Note: The job queue uses a local JSON snapshot for single-node development and is not a distributed queue (Redis/BullMQ/Cloud Tasks). Live Gemini cloud execution remains deferred in Phase 1 (`available: false`).
+## 2. Features
 
-## Development & Verification
+- **Consent-First Recording Lifecycle**: Optional pre-roll countdown (`Off`, `3s`, `5s`, `10s`), explicit OS screen-sharing / MediaProjection consent, live elapsed timer (`tabular-nums`), live encoded byte counter, `Pause` / `Resume` / `Stop`, and safe finalization.
+- **Configurable Capture Presets**:
+  - Resolution: `720p`, `1080p`, `1440p`, `Auto`
+  - Frame rate: `24 fps`, `30 fps`, `60 fps`
+  - Bitrate quality preset: `Standard`, `High`, `Ultra`
+  - Microphone toggle + truthful Internal Audio capability status
+- **Local Recordings Library**:
+  - Automatic frame thumbnails, duration, formatted capture date/time, resolution, file size, orientation, and active audio indicators
+  - Local playback modal (`RecordingsPlaybackModal`), native/Web Share (`Share`), local browser download (`Download`), and 2-step deletion confirmation
+  - Explicit loading skeleton, empty-library CTA, error alert with retry, and storage-usage totals
+- **Internationalization & RTL**: Complete **English (`en`)**, **German (`de`)**, and **Arabic (`ar`)** UI translations with automatic document `dir="rtl"` and `lang` synchronization.
+- **Session Diagnostics & Privacy Guarantees**: Live recorder lifecycle log, capability matrix, low-storage warnings (`< 150 MB`), and zero silent uploads.
 
-```bash
-npm ci --legacy-peer-deps  # reproducible install matching current vite@8 / esbuild@0.25 lockfile
-npm run dev                # Express + Vite middleware dev server on http://localhost:3000
-npm test                   # recursive *.test.ts discovery via scripts/run-tests.mjs
-npx tsc --noEmit           # TypeScript type check
-npm run build              # production Vite bundle into dist/
+---
+
+## 3. Tech Stack
+
+| Layer | Technology / Version |
+| :--- | :--- |
+| **Frontend UI** | React `19.0.1`, TypeScript `7.0.2`, Vite `8.3.0`, Tailwind CSS `4.3.3` (`@tailwindcss/vite`), Lucide React `0.546.0` |
+| **Backend & Dev Server** | Node.js, Express `4.21.2`, `tsx` `4.21.0`, `dotenv` `17.2.3` |
+| **Native Bridge** | Capacitor `7.6.11` (`@capacitor/core`, `@capacitor/cli`, `@capacitor/android`) |
+| **Android Native** | Kotlin `1.9.25`, Android `compileSdk 35`, `targetSdk 35`, `minSdk 23`, Java `21`, `androidx.core 1.15.0` |
+| **Testing** | Node.js built-in test runner (`node:test`) via `tsx` + `scripts/run-tests.mjs`, JUnit `4.13.2` (`RecordingPathValidatorTest.kt`) |
+
+---
+
+## 4. Architecture Overview
+
+```mermaid
+flowchart TB
+  UI["React UI (EN / DE / AR RTL)<br/>Record · Recordings · Settings · Playback Modal"]
+  Hook["useScreenRecorder Hook & Pure State Machine<br/>(stateMachine.ts · config.ts · validation.ts)"]
+  UI --> Hook
+
+  Hook -->|"Desktop Web"| WebEngine["WebScreenRecorderEngine<br/>(getDisplayMedia + MediaRecorder + WebAudio)"]
+  WebEngine --> IDB[("IndexedDB<br/>alking_camera_recordings_db")]
+
+  Hook -->|"Native Capacitor"| Bridge["AlkingScreenRecorder Native Bridge<br/>(nativeBridge.ts · resolveNativePlaybackUri)"]
+  Bridge --> AndroidPlugin["AlkingScreenRecorderPlugin.kt<br/>(RecordingPathValidator + FileProvider)"]
+  AndroidPlugin --> AndroidService["ScreenRecordForegroundService.kt<br/>(MediaProjection + .part -> .mp4)"]
+
+  DevServer["server.ts (Express API + Vite Middleware)<br/>/api/health · /api/capabilities · /api/jobs"]
+  Policy["Strict No-Music Policy<br/>(src/policy/audioPolicy.ts)"]
+  DevServer --> Policy
 ```
 
-Copy `.env.example` to `.env` for local configuration. Never commit secrets.
+Key directories:
 
-## Native Platform Sources (`native/`)
+- `src/recorder/`: State machine, capability evaluator, configuration presets, Web recorder engine, IndexedDB store, metadata & WebM duration validators, and Capacitor bridge wrapper.
+- `src/components/`: `TopBar`, `BottomNav`, `RecorderHomeScreen`, `RecordingsScreen`, `RecordingsPlaybackModal`, `SettingsScreen`, and `PhaseNotice`.
+- `src/i18n/`: `translations.ts` (`en`, `de`, `ar`) and key-parity unit tests.
+- `android/`: Full Capacitor 7 Android project with Gradle configuration and synced native Kotlin sources.
+- `native/android/`: Canonical Android plugin, foreground service, manifest snippet, and `file_paths.xml`.
+- `native/ios/`: Preserved ReplayKit / Broadcast Extension reference sources (out of scope for Phase 2.1.2).
+- `server/` & `server.ts`: Hardened Express API server, background single-node job queue, and Vite middleware host.
 
-- **Android (`native/android/`)**: `MediaProjection` + `ScreenRecordForegroundService`, strict canonical recording path validation, bounded `stopRecording()` finalization, and `FileProvider` configuration (`AndroidManifest.permissions.xml` + `file_paths.xml`).
-- **iOS (`native/ios/`)**: `ReplayKit` + `BroadcastUploadExtension/SampleHandler.swift` with serial `writerQueue`, bounded 5-second `finishWriting` timeout, disk-full/writer failure cleanup, and connected resolution/FPS settings.
+---
 
-See [`docs/SCREEN_RECORDER_ARCHITECTURE.md`](docs/SCREEN_RECORDER_ARCHITECTURE.md) for Capacitor setup and physical-device verification procedures. Android and iOS builds require Android Studio / Xcode on a native workstation.
+## 5. Requirements
 
-## Repository Hygiene
+- **Node.js**: v20 LTS or v22+
+- **npm**: v10+ (`--legacy-peer-deps` recommended when reinstalling due to `vite@8` / `esbuild@0.25` peer ranges in `package-lock.json`)
+- **Android Builds (Optional for web dev; required for APK builds)**:
+  - JDK `21`
+  - Android Studio / Android SDK Platform `35` (`minSdk 23`, `targetSdk 35`)
+  - Physical Android device (Android 6.0+ / recommended Android 10+) for full `MediaProjection` capture and hardware encoder validation
 
-Temporary/runtime artifacts are excluded via `.gitignore`:
-- `node_modules/`, `dist/`, `build/`, `coverage/`
-- `.playwright-cli/`, `.aistudio/`, `.alking-tmp/`, `.alking-data/`
-- `.env*` (except `.env.example`), `*.log`
+---
+
+## 6. Installation
+
+```bash
+git clone https://github.com/udhwv2073-cmd/Alking-Screen.git
+cd Alking-Screen
+cp .env.example .env
+npm ci --legacy-peer-deps
+```
+
+> **Note on `bun.lock`**: If a local environment contains an untracked `bun.lock` file, prefer standard `npm` commands (`npm run dev`, `npm test`, `npm run build`) matching `package-lock.json`.
+
+---
+
+## 7. Development Server
+
+Start the unified Express + Vite development server on port `3000`:
+
+```bash
+npm run dev
+```
+
+Available environment variables (`.env.example`):
+
+- `PORT`: Listening port (defaults to `3000`)
+- `HOST`: Bind host (defaults to `0.0.0.0`)
+- `DISABLE_HMR`: Set to `true` to disable Vite WebSocket HMR cleanly without opening stray ports
+- `ALKING_JOB_CONCURRENCY`, `ALKING_JOB_TIMEOUT_MS`: Optional backend job queue limits
+
+Run a production-built server locally:
+
+```bash
+npm run build
+NODE_ENV=production npm start
+```
+
+### Dev Server Troubleshooting
+
+- **Port already in use (`EADDRINUSE`)**: Run on an alternate port with `PORT=3100 npm run dev` or stop the conflicting process occupying port `3000`.
+- **HMR WebSocket port conflicts**: Vite middleware shares the Express HTTP server (`server.ts`) and disables WebSocket upgrade handling cleanly when `DISABLE_HMR=true`.
+
+---
+
+## 8. Testing
+
+Run all automated TypeScript / Node unit tests (`src/` and `server/`):
+
+```bash
+npm test
+```
+
+Run TypeScript static type checking and production bundle checks:
+
+```bash
+npx tsc --noEmit
+npm run build
+```
+
+Run Android JVM unit tests (verifies `RecordingPathValidator` traversal, URL-encoded path, canonical containment, and symlink checks on a workstation with JDK 21 + Android Gradle configured):
+
+```bash
+cd android
+./gradlew testDebugUnitTest
+```
+
+---
+
+## 9. Android Build & Run
+
+1. Build the web bundle and synchronize Capacitor Android assets:
+
+```bash
+npm run build
+npx cap sync android
+```
+
+2. Build the debug APK using Gradle:
+
+```bash
+cd android
+./gradlew assembleDebug
+```
+
+Expected debug APK output path:
+
+```text
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+3. Install on a connected physical Android device:
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or open the Android project in Android Studio via:
+
+```bash
+npx cap open android
+```
+
+---
+
+## 10. Permissions
+
+Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/AndroidManifest.permissions.xml`):
+
+| Permission | Purpose |
+| :--- | :--- |
+| `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required by Android to keep screen projection alive reliably in a visible foreground service |
+| `FOREGROUND_SERVICE_MICROPHONE` & `RECORD_AUDIO` | Requested explicitly when microphone recording is enabled; gracefully falls back to video-only capture if denied |
+| `POST_NOTIFICATIONS` | Displays active recording status and Pause / Resume / Stop actions in Android's notification shade (Android 13+) |
+| `INTERNET` | Standard Capacitor WebView local-host bridge allowance |
+
+---
+
+## 11. Audio Capabilities
+
+| Platform / Engine | Microphone | Internal System Audio | Notes |
+| :--- | :--- | :--- | :--- |
+| **Android (`MediaProjection`)** | Supported (with explicit runtime permission + fallback) | **Unavailable / Disabled** | Truthfully reported as unsupported in `getCapabilities()` (`supportsInternalAudio: false`) and disabled in Settings |
+| **Desktop Web (`getDisplayMedia`)** | Supported (mixed via `AudioContext`) | Browser / OS dependent | Requires user selection of tab/system audio in the browser consent dialog |
+| **Mobile Browser** | Unsupported for screen recording | Unsupported | Mobile browsers block cross-app screen capture; native Capacitor APK is required |
+| **iOS (`native/ios/`)** | Reference source only | Reference source only | Out of scope for Phase 2.1.2 verification |
+
+---
+
+## 12. Security & Privacy
+
+- **Explicit Consent Only**: Every capture requires an active system consent dialog (`MediaProjection` on Android, `getDisplayMedia` on Web). No hidden or silent capture is possible.
+- **Strict Recording Path Validation (`RecordingPathValidator`)**: Android native file lookup, playback resolution, sharing, and deletion reject traversal (`..`), URL-encoded separators/dots, symlinks (`Os.lstat` / `OsConstants.S_ISLNK`), and paths outside canonical recordings storage — compatible down to Android API 23 (`minSdk 23`) without `java.nio.file.Files` (`API 26+`).
+- **Safe Playback & Sharing**: Native recordings use Android `FileProvider` URIs for sharing and `Capacitor.convertFileSrc` (via `resolveNativePlaybackUri`) for WebView playback while blocking unsafe URI schemes (`javascript:`, `vbscript:`, `data:text/html`).
+- **Sanitized Error Reporting**: `mapRecorderError()` strips stack traces and internal filesystem paths before surfacing messages to UI or logs.
+- **Local-First Storage**: Recordings are stored strictly on-device (`AlkingRecordings/` on Android, IndexedDB on Web) with zero automatic cloud uploads.
+
+---
+
+## 13. Strict No-Music Policy
+
+`src/policy/audioPolicy.ts` enforces a fail-closed No-Music Policy across schemas, API validation, and backend queues (`EN`, `DE`, and `AR` normalization plus depth/circularity guards):
+
+- **Excluded**: Music generation, background songs, tracks, beat-sync, instrumental backing, and music-editing workflows.
+- **Allowed**: Voice narration, microphone recording, dubbing, speech transcription, subtitles, silence trimming, and non-musical sound effects.
+
+---
+
+## 14. Known Limitations
+
+- **Android Internal Audio**: Not implemented in `ScreenRecordForegroundService.kt` (`AudioPlaybackCaptureConfiguration` is deferred); truthfully disabled in the UI.
+- **Physical Device & Toolchain Dependency**: Compiling `./gradlew assembleDebug` and testing hardware `MediaCodec` / `MediaProjection` behavior require a workstation with JDK 21, Android SDK 35, and a physical Android device.
+- **Mobile Browsers**: Safari/Chrome on Android and iOS cannot record other apps via Web APIs.
+- **Backend Job Queue**: `server/jobs/queue.ts` persists state to a single-node local JSON snapshot and is not a distributed worker queue; cloud Gemini execution remains inactive (`available: false`).
+- **iOS Target**: Native iOS sources (`native/ios/*`) are preserved untouched and out of scope for this phase.
+
+---
+
+## 15. Roadmap
+
+- **Phase 1.2 (Complete)**: Architecture stabilization, strict No-Music Policy, IndexedDB v2 schema, hardened Express queue, and native safety hardening.
+- **Phase 2 / 2.1 / 2.1.2 (Current)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
+- **Upcoming**: Physical Android device validation across API 23–35, optional Android API 29+ internal audio evaluation, and subsequent Phase 3 speech/caption workflow exploration under the No-Music Policy.
+
+---
+
+## 16. Project Notes & Licensing
+
+- **Repository License**: No standalone `LICENSE` file is currently present in the repository root. All source code and assets belong to **Alking.ai** unless an explicit open-source license is added.
+- **Commit / Branch Hygiene**: Keep `.env`, `node_modules/`, `dist/`, `.alking-data/`, `.alking-tmp/`, and Android build artifacts untracked via `.gitignore`.

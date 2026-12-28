@@ -116,6 +116,37 @@ export function getFileExtensionForMime(mimeType: string): string {
   return 'webm';
 }
 
+export function formatRecordingDate(
+  timestampMs: number,
+  locale: string = 'en',
+): string {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '';
+  try {
+    const resolvedLocale =
+      locale === 'ar' ? 'ar' : locale === 'de' ? 'de-DE' : 'en-US';
+    return new Intl.DateTimeFormat(resolvedLocale, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(timestampMs));
+  } catch {
+    return new Date(timestampMs).toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+export function computeTotalRecordingsBytes(
+  recordings: ReadonlyArray<{ sizeBytes: number }>,
+): number {
+  let total = 0;
+  for (const item of recordings) {
+    if (Number.isFinite(item.sizeBytes) && item.sizeBytes > 0) {
+      total += item.sizeBytes;
+    }
+  }
+  return total;
+}
+
 export function detectMobileBrowser(userAgent: string): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent);
 }

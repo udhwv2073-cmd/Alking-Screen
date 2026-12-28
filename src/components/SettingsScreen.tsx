@@ -1,8 +1,10 @@
-import { Check, Minus } from 'lucide-react';
+import { Check, Info, Minus } from 'lucide-react';
+import { computeTotalRecordingsBytes, formatBytes } from '../recorder/config';
 import type {
   CountdownSeconds,
   RecorderLifecycleEvent,
   RecordingFps,
+  RecordingMetadata,
   RecordingResolution,
   ScreenRecorderCapabilities,
   ScreenRecorderSettings,
@@ -14,6 +16,7 @@ interface SettingsScreenProps {
   t: TranslationDictionary;
   settings: ScreenRecorderSettings;
   capabilities: ScreenRecorderCapabilities;
+  recordings: RecordingMetadata[];
   events: RecorderLifecycleEvent[];
   onUpdateSettings: (patch: Partial<ScreenRecorderSettings>) => void;
 }
@@ -27,6 +30,7 @@ export function SettingsScreen({
   t,
   settings,
   capabilities,
+  recordings,
   events,
   onUpdateSettings,
 }: SettingsScreenProps) {
@@ -43,29 +47,33 @@ export function SettingsScreen({
         ? 'iOS ReplayKit'
         : 'Web getDisplayMedia / MediaRecorder';
 
+  const isAndroidNative =
+    capabilities.nativeBridgeDetected && capabilities.platform === 'android';
+  const libraryBytes = computeTotalRecordingsBytes(recordings);
+
   return (
     <main
       data-testid="settings-screen"
-      className="mx-auto w-full max-w-2xl px-6 pt-24 pb-28 space-y-8"
+      className="mx-auto w-full max-w-2xl space-y-5 px-4 pt-20 pb-24 sm:px-6"
     >
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#F5F5F2]">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#F4F5F7]">
           {t.settings.title}
         </h1>
-        <p className="mt-1.5 text-sm text-[#9A9A96]">{t.settings.subtitle}</p>
+        <p className="mt-1.5 text-sm text-[#98A0AD]">{t.settings.subtitle}</p>
       </div>
 
-      {/* Video section */}
-      <section className="space-y-5">
-        <h2 className="text-xs font-semibold text-[#9A9A96]">
+      {/* Video capture settings */}
+      <section className="space-y-5 rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
           {t.settings.videoSection}
         </h2>
 
         <div>
-          <p className="mb-2 text-sm font-medium text-[#F5F5F2]">
+          <p className="mb-2 text-sm font-medium text-[#F4F5F7]">
             {t.settings.resolution}
           </p>
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#0E0E11] p-1 ring-1 ring-white/10">
+          <div className="grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-[#06070B] p-1">
             {RESOLUTIONS.map((res) => {
               const active = settings.resolution === res;
               return (
@@ -74,10 +82,10 @@ export function SettingsScreen({
                   type="button"
                   onClick={() => onUpdateSettings({ resolution: res })}
                   aria-pressed={active}
-                  className={`min-h-[38px] rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[42px] rounded-lg px-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#F5F5F2] text-[#050506]'
-                      : 'text-[#9A9A96] hover:text-[#F5F5F2]'
+                      ? 'bg-[#F4F5F7] text-[#06070B] font-semibold'
+                      : 'text-[#98A0AD] hover:text-[#F4F5F7]'
                   }`}
                 >
                   {res === 'auto' ? t.settings.auto : res}
@@ -88,10 +96,10 @@ export function SettingsScreen({
         </div>
 
         <div>
-          <p className="mb-2 text-sm font-medium text-[#F5F5F2]">
+          <p className="mb-2 text-sm font-medium text-[#F4F5F7]">
             {t.settings.fps}
           </p>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0E0E11] p-1 ring-1 ring-white/10">
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#06070B] p-1">
             {FPS_OPTIONS.map((fps) => {
               const active = settings.fps === fps;
               return (
@@ -101,10 +109,10 @@ export function SettingsScreen({
                   onClick={() => onUpdateSettings({ fps })}
                   aria-pressed={active}
                   dir="ltr"
-                  className={`min-h-[38px] rounded-md font-mono text-xs font-medium tabular-nums transition-colors ${
+                  className={`min-h-[42px] rounded-lg font-mono text-xs font-medium tabular-nums transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#F5F5F2] text-[#050506]'
-                      : 'text-[#9A9A96] hover:text-[#F5F5F2]'
+                      ? 'bg-[#F4F5F7] text-[#06070B] font-semibold'
+                      : 'text-[#98A0AD] hover:text-[#F4F5F7]'
                   }`}
                 >
                   {fps} fps
@@ -115,10 +123,10 @@ export function SettingsScreen({
         </div>
 
         <div>
-          <p className="mb-2 text-sm font-medium text-[#F5F5F2]">
+          <p className="mb-2 text-sm font-medium text-[#F4F5F7]">
             {t.settings.quality}
           </p>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#0E0E11] p-1 ring-1 ring-white/10">
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#06070B] p-1">
             {QUALITY_OPTIONS.map((q) => {
               const active = settings.quality === q;
               return (
@@ -127,10 +135,10 @@ export function SettingsScreen({
                   type="button"
                   onClick={() => onUpdateSettings({ quality: q })}
                   aria-pressed={active}
-                  className={`min-h-[38px] rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[42px] rounded-lg px-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#F5F5F2] text-[#050506]'
-                      : 'text-[#9A9A96] hover:text-[#F5F5F2]'
+                      ? 'bg-[#F4F5F7] text-[#06070B] font-semibold'
+                      : 'text-[#98A0AD] hover:text-[#F4F5F7]'
                   }`}
                 >
                   {qualityLabel(q)}
@@ -141,10 +149,10 @@ export function SettingsScreen({
         </div>
 
         <div>
-          <p className="mb-2 text-sm font-medium text-[#F5F5F2]">
+          <p className="mb-2 text-sm font-medium text-[#F4F5F7]">
             {t.settings.countdown}
           </p>
-          <div className="grid grid-cols-4 gap-1 rounded-lg bg-[#0E0E11] p-1 ring-1 ring-white/10">
+          <div className="grid grid-cols-4 gap-1 rounded-xl border border-white/10 bg-[#06070B] p-1">
             {COUNTDOWN_OPTIONS.map((sec) => {
               const active = settings.countdownSeconds === sec;
               return (
@@ -153,10 +161,10 @@ export function SettingsScreen({
                   type="button"
                   onClick={() => onUpdateSettings({ countdownSeconds: sec })}
                   aria-pressed={active}
-                  className={`min-h-[38px] rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[42px] rounded-lg px-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#F5F5F2] text-[#050506]'
-                      : 'text-[#9A9A96] hover:text-[#F5F5F2]'
+                      ? 'bg-[#F4F5F7] text-[#06070B] font-semibold'
+                      : 'text-[#98A0AD] hover:text-[#F4F5F7]'
                   }`}
                 >
                   {sec === 0
@@ -169,9 +177,9 @@ export function SettingsScreen({
         </div>
       </section>
 
-      {/* Audio section */}
-      <section className="space-y-4 border-t border-white/10 pt-6">
-        <h2 className="text-xs font-semibold text-[#9A9A96]">
+      {/* Audio & consent */}
+      <section className="space-y-4 rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
           {t.settings.audioSection}
         </h2>
 
@@ -185,32 +193,69 @@ export function SettingsScreen({
           }
         />
 
-        <ToggleRow
-          label={t.settings.internalAudio}
-          description={
-            capabilities.supportsInternalAudio
-              ? t.settings.internalAudioDesc
-              : `${t.settings.unavailable} — ${t.settings.internalAudioDesc}`
-          }
-          checked={capabilities.supportsInternalAudio && settings.includeInternalAudio}
-          disabled={!capabilities.supportsInternalAudio}
-          onToggle={() =>
-            onUpdateSettings({
-              includeInternalAudio: !settings.includeInternalAudio,
-            })
-          }
-        />
+        <div className="border-t border-white/8 pt-4">
+          <ToggleRow
+            label={t.settings.internalAudio}
+            description={
+              capabilities.supportsInternalAudio
+                ? t.settings.internalAudioDesc
+                : `${t.settings.unavailable} — ${
+                    isAndroidNative
+                      ? t.settings.androidInternalHint
+                      : t.settings.internalAudioDesc
+                  }`
+            }
+            checked={capabilities.supportsInternalAudio && settings.includeInternalAudio}
+            disabled={!capabilities.supportsInternalAudio}
+            onToggle={() =>
+              onUpdateSettings({
+                includeInternalAudio: !settings.includeInternalAudio,
+              })
+            }
+          />
+        </div>
+      </section>
+
+      {/* Storage summary */}
+      <section className="rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
+          {t.settings.storageSection}
+        </h2>
+        <dl className="divide-y divide-white/8 text-sm">
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-[#98A0AD]">{t.settings.availableSpaceLabel}</dt>
+            <dd
+              dir="ltr"
+              className={`font-mono text-xs font-medium tabular-nums ${
+                capabilities.lowStorageWarning ? 'text-[#E5A93C]' : 'text-[#F4F5F7]'
+              }`}
+            >
+              {capabilities.estimatedFreeBytes !== null
+                ? formatBytes(capabilities.estimatedFreeBytes)
+                : t.home.storageUnknown}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-2.5">
+            <dt className="text-[#98A0AD]">{t.settings.libraryUsageLabel}</dt>
+            <dd
+              dir="ltr"
+              className="font-mono text-xs font-medium tabular-nums text-[#F4F5F7]"
+            >
+              {formatBytes(libraryBytes)} ({recordings.length})
+            </dd>
+          </div>
+        </dl>
       </section>
 
       {/* Capabilities matrix */}
-      <section className="border-t border-white/10 pt-6">
-        <h2 className="mb-3 text-xs font-semibold text-[#9A9A96]">
+      <section className="rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
           {t.settings.capabilitiesSection}
         </h2>
         <dl className="divide-y divide-white/8 text-sm">
           <div className="flex items-center justify-between gap-4 py-2.5">
-            <dt className="text-[#9A9A96]">{t.settings.engineLabel}</dt>
-            <dd dir="ltr" className="font-mono text-xs text-[#F5F5F2] text-end">
+            <dt className="text-[#98A0AD]">{t.settings.engineLabel}</dt>
+            <dd dir="ltr" className="text-end font-mono text-xs text-[#F4F5F7]">
               {engineDisplay}
             </dd>
           </div>
@@ -253,24 +298,24 @@ export function SettingsScreen({
         </dl>
       </section>
 
-      {/* Recorder log */}
-      <section className="border-t border-white/10 pt-6">
-        <h2 className="mb-3 text-xs font-semibold text-[#9A9A96]">
+      {/* Session event log */}
+      <section className="rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
           {t.settings.logSection}
         </h2>
         {events.length === 0 ? (
-          <p className="text-xs text-[#9A9A96]">{t.settings.emptyLog}</p>
+          <p className="text-xs text-[#98A0AD]">{t.settings.emptyLog}</p>
         ) : (
           <ul className="divide-y divide-white/8 text-xs">
             {events.map((event) => (
               <li key={event.id} className="flex items-baseline gap-3 py-2">
                 <span
                   dir="ltr"
-                  className="shrink-0 font-mono tabular-nums text-[#9A9A96]"
+                  className="shrink-0 font-mono tabular-nums text-[#98A0AD]"
                 >
                   {event.timestamp}
                 </span>
-                <span className="leading-relaxed text-[#F5F5F2]/90">
+                <span className="leading-relaxed text-[#F4F5F7]/90">
                   {event.message}
                 </span>
               </li>
@@ -279,9 +324,30 @@ export function SettingsScreen({
         )}
       </section>
 
-      <p className="border-t border-white/10 pt-5 text-xs leading-relaxed text-[#9A9A96]">
-        {t.settings.privacyNote}
-      </p>
+      {/* App info & privacy guarantee */}
+      <section className="space-y-4 rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
+          {t.settings.appInfoSection}
+        </h2>
+        <dl className="divide-y divide-white/8 text-sm">
+          <div className="flex items-center justify-between gap-4 py-2">
+            <dt className="text-[#98A0AD]">{t.settings.companyLabel}</dt>
+            <dd dir="ltr" className="font-mono text-xs text-[#F4F5F7]">
+              Alking.ai
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-2">
+            <dt className="text-[#98A0AD]">{t.settings.appVersionLabel}</dt>
+            <dd dir="ltr" className="font-mono text-xs text-[#F4F5F7]">
+              Phase 2.1.2
+            </dd>
+          </div>
+        </dl>
+        <p className="flex items-start gap-2.5 border-t border-white/8 pt-3.5 text-xs leading-relaxed text-[#98A0AD]">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E5A93C]" strokeWidth={1.85} />
+          <span>{t.settings.privacyNote}</span>
+        </p>
+      </section>
     </main>
   );
 }
@@ -306,11 +372,11 @@ function ToggleRow({
       aria-checked={checked}
       disabled={disabled}
       onClick={onToggle}
-      className="flex w-full items-start justify-between gap-4 text-start disabled:opacity-50"
+      className="flex min-h-[48px] w-full items-start justify-between gap-4 text-start disabled:opacity-50"
     >
       <div>
-        <p className="text-sm font-medium text-[#F5F5F2]">{label}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-[#9A9A96]">
+        <p className="text-sm font-medium text-[#F4F5F7]">{label}</p>
+        <p className="mt-1 text-xs leading-relaxed text-[#98A0AD]">
           {description}
         </p>
       </div>
@@ -321,7 +387,7 @@ function ToggleRow({
         }`}
       >
         <span
-          className={`h-5 w-5 rounded-full bg-[#050506] transition-transform ${
+          className={`h-5 w-5 rounded-full bg-[#06070B] transition-transform ${
             checked ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
           }`}
         />
@@ -341,10 +407,10 @@ function CapabilityRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-4 py-2.5">
-      <dt className="text-[#9A9A96]">{label}</dt>
+      <dt className="text-[#98A0AD]">{label}</dt>
       <dd
-        className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${
-          supported ? 'text-[#E5A93C]' : 'text-[#9A9A96]'
+        className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${
+          supported ? 'text-[#34D399]' : 'text-[#98A0AD]'
         }`}
       >
         {supported ? (

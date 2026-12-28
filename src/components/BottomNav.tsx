@@ -22,7 +22,7 @@ export function BottomNav({
     key: AppTab;
     label: string;
     icon: typeof CircleDot;
-    badge?: string;
+    count?: number;
   }> = [
     {
       key: 'record',
@@ -33,7 +33,7 @@ export function BottomNav({
       key: 'recordings',
       label: t.nav.recordings,
       icon: Film,
-      badge: recordingsCount > 0 ? String(recordingsCount) : undefined,
+      count: recordingsCount > 0 ? recordingsCount : undefined,
     },
     {
       key: 'settings',
@@ -45,13 +45,13 @@ export function BottomNav({
   return (
     <nav
       aria-label={t.nav.label}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/8 bg-[#050506]/92 backdrop-blur-md pb-safe px-safe"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#06070B]/94 backdrop-blur-md pb-safe px-safe"
     >
-      <div className="mx-auto grid h-16 max-w-md grid-cols-3 items-center">
+      <div className="mx-auto grid h-14 max-w-md grid-cols-3 items-stretch">
         {items.map((item) => {
           const Icon = item.icon;
           const active = item.key === activeTab;
-          const showLiveDot = item.key === 'record' && isRecording;
+          const showLiveCapture = item.key === 'record' && isRecording;
           return (
             <button
               key={item.key}
@@ -59,22 +59,30 @@ export function BottomNav({
               onClick={() => onSelectTab(item.key)}
               aria-current={active ? 'page' : undefined}
               className={`relative flex min-h-[48px] flex-col items-center justify-center gap-1 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-[#E5A93C] ${
-                active ? 'text-[#E5A93C]' : 'text-[#9A9A96] hover:text-[#F5F5F2]'
+                active ? 'text-[#E5A93C]' : 'text-[#98A0AD] hover:text-[#F4F5F7]'
               }`}
             >
-              <span className="relative flex items-center justify-center">
-                <Icon
-                  className={`h-[20px] w-[20px] ${
-                    showLiveDot ? 'text-[#E5484D]' : ''
-                  }`}
-                  strokeWidth={active ? 2 : 1.65}
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 h-[2px] w-10 rounded-full bg-[#E5A93C]"
                 />
-                {item.badge && (
+              )}
+              <span className="relative flex items-center justify-center gap-1">
+                <Icon
+                  className={`h-[19px] w-[19px] shrink-0 ${
+                    showLiveCapture ? 'text-[#E5484D]' : ''
+                  }`}
+                  strokeWidth={active ? 2.1 : 1.75}
+                />
+                {item.count !== undefined && (
                   <span
                     dir="ltr"
-                    className="ms-1 font-mono text-[10px] font-medium tabular-nums text-[#9A9A96]"
+                    className={`font-mono text-[11px] font-medium tabular-nums ${
+                      active ? 'text-[#E5A93C]' : 'text-[#98A0AD]'
+                    }`}
                   >
-                    {item.badge}
+                    {item.count}
                   </span>
                 )}
               </span>

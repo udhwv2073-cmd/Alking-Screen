@@ -1,17 +1,24 @@
 import type { RefObject } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
+  HardDrive,
+  Mic,
+  MicOff,
   Monitor,
   Pause,
   Play,
   ShieldAlert,
   Smartphone,
   Square,
+  Timer,
+  Video,
   X,
 } from 'lucide-react';
 import { formatBytes, formatDuration } from '../recorder/config';
 import type {
   RecorderError,
+  RecordingMetadata,
   ScreenRecorderCapabilities,
   ScreenRecorderSettings,
   ScreenRecorderState,
@@ -28,13 +35,17 @@ interface RecorderHomeScreenProps {
   settings: ScreenRecorderSettings;
   capabilities: ScreenRecorderCapabilities;
   activeAudioStatus: { hasMic: boolean; hasInternal: boolean };
+  recentlyCompletedRecording: RecordingMetadata | null;
   t: TranslationDictionary;
   onStartRecording: () => void;
   onStopRecording: () => void;
   onPauseRecording: () => void;
   onResumeRecording: () => void;
   onCancelCountdown: () => void;
+  onToggleMicrophone: () => void;
   onOpenSettings: () => void;
+  onOpenRecordings: () => void;
+  onDismissCompleted: () => void;
 }
 
 export function RecorderHomeScreen({
@@ -47,13 +58,17 @@ export function RecorderHomeScreen({
   settings,
   capabilities,
   activeAudioStatus,
+  recentlyCompletedRecording,
   t,
   onStartRecording,
   onStopRecording,
   onPauseRecording,
   onResumeRecording,
   onCancelCountdown,
+  onToggleMicrophone,
   onOpenSettings,
+  onOpenRecordings,
+  onDismissCompleted,
 }: RecorderHomeScreenProps) {
   const isActive = state === 'recording' || state === 'paused';
   const isCountdown = state === 'countdown';
@@ -61,9 +76,12 @@ export function RecorderHomeScreen({
     state === 'requesting_consent' ||
     state === 'stopping' ||
     state === 'saving';
-  const canStart = capabilities.supportsScreenCapture && !isBusy && !isActive && !isCountdown;
+  const canStart =
+    capabilities.supportsScreenCapture && !isBusy && !isActive && !isCountdown;
   const isIosNative =
     capabilities.nativeBridgeDetected && capabilities.platform === 'ios';
+  const isAndroidNative =
+    capabilities.nativeBridgeDetected && capabilities.platform === 'android';
 
   const audioLabel = (() => {
     const hasMic = isActive ? activeAudioStatus.hasMic : settings.includeMicrophone;
@@ -79,149 +97,163 @@ export function RecorderHomeScreen({
   const resolutionLabel =
     settings.resolution === 'auto' ? t.settings.auto : settings.resolution;
 
+  const statusTone = (() => {
+    if (state === 'recording') return 'text-[#E5484D] border-[#E5484D]/35 bg-[#E5484D]/10';
+    if (state === 'paused') return 'text-[#E5A93C] border-[#E5A93C]/35 bg-[#E5A93C]/10';
+    if (state === 'stopping' || state === 'saving' || state === 'requesting_consent') {
+      return 'text-[#E5A93C] border-white/14 bg-[#151821]';
+    }
+    if (state === 'error') return 'text-[#E5484D] border-[#E5484D]/35 bg-[#E5484D]/10';
+    if (recentlyCompletedRecording) {
+      return 'text-[#34D399] border-[#34D399]/35 bg-[#34D399]/10';
+    }
+    return 'text-[#98A0AD] border-white/12 bg-[#151821]';
+  })();
+
+  const statusText = (() => {
+    if (state === 'idle' && recentlyCompletedRecording) return t.home.completedTitle;
+    if (state === 'idle') return t.home.readyBadge;
+    return t.states[state];
+  })();
+
   return (
     <main
       data-testid="recorder-home"
       data-recorder-state={state}
-      className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[#050506] px-6 pt-20 pb-28 select-none"
+      className="mx-auto flex min-h-full w-full max-w-2xl flex-col items-center justify-center px-4 pt-20 pb-24 select-none sm:px-6"
     >
-      {/* Active live preview (only rendered visually when real capture stream is running) */}
+      {/* Active live preview (desktop browser capture) */}
       <video
         ref={previewVideoRef}
         autoPlay
         playsInline
         muted
         aria-label={t.home.previewLabel}
-        className={`mb-6 w-full max-w-2xl rounded-2xl bg-[#0E0E11] object-contain ring-1 ring-white/10 transition-opacity duration-200 ${
+        className={`mb-5 w-full max-w-2xl rounded-2xl border border-white/12 bg-[#0E1016] object-contain transition-opacity duration-200 ${
           isActive && !capabilities.nativeBridgeDetected
-            ? 'max-h-[42dvh] opacity-100'
+            ? 'max-h-[38dvh] opacity-100'
             : 'hidden opacity-0'
         }`}
       />
 
       {/* Countdown view */}
       {isCountdown && (
-        <div
+        <section
           role="status"
           aria-live="assertive"
-          className="animate-subtle-in flex flex-col items-center text-center"
+          className="animate-subtle-in flex w-full max-w-md flex-col items-center rounded-2xl border border-white/10 bg-[#0E1016] px-6 py-10 text-center"
         >
-          <p className="text-xs font-medium text-[#9A9A96]">
-            {t.states.countdown}
-          </p>
+          <p className="text-xs font-medium text-[#98A0AD]">{t.states.countdown}</p>
           <div
             dir="ltr"
-            className="mt-2 font-mono text-8xl font-semibold tabular-nums text-[#E5A93C]"
+            className="mt-3 font-mono text-7xl font-semibold tabular-nums text-[#E5A93C] sm:text-8xl"
           >
             {countdownRemaining}
           </div>
-          <p className="mt-3 max-w-xs text-balance text-xs text-[#9A9A96]">
+          <p className="mt-3 max-w-xs text-balance text-xs leading-relaxed text-[#98A0AD]">
             {t.home.countdownLabel}
           </p>
           <button
             type="button"
             onClick={onCancelCountdown}
-            className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-6 text-sm font-medium text-[#F5F5F2] transition-colors hover:bg-white/16 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93C]"
+            className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/14 bg-[#151821] px-6 text-sm font-medium text-[#F4F5F7] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93C]"
           >
-            <X className="h-4 w-4" strokeWidth={1.8} />
+            <X className="h-4 w-4" strokeWidth={1.85} />
             <span>{t.actions.cancel}</span>
           </button>
-        </div>
+        </section>
       )}
 
-      {/* Main Recorder Surface */}
+      {/* Primary Studio Capture Module */}
       {!isCountdown && (
-        <div className="animate-subtle-in flex w-full max-w-md flex-col items-center text-center">
-          {/* Icon & status header when idle/error/busy */}
-          {!isActive && (
-            <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-full bg-[#0E0E11] ring-1 ring-white/12">
-              {state === 'error' ? (
-                <ShieldAlert className="h-6 w-6 text-[#E5484D]" strokeWidth={1.6} />
-              ) : capabilities.isMobileBrowser ? (
-                <Smartphone className="h-6 w-6 text-[#E5A93C]" strokeWidth={1.6} />
-              ) : (
-                <Monitor className="h-6 w-6 text-[#F5F5F2]" strokeWidth={1.5} />
+        <section className="animate-subtle-in flex w-full max-w-md flex-col items-center rounded-2xl border border-white/10 bg-[#0E1016] p-5 text-center sm:p-6">
+          {/* Status indicator row */}
+          <div className="flex w-full items-center justify-between gap-3">
+            <span
+              className={`inline-flex min-h-[28px] items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-medium ${statusTone}`}
+            >
+              {state === 'recording' && (
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full bg-[#E5484D] motion-safe:animate-pulse"
+                />
               )}
+              {state === 'paused' && (
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#E5A93C]" />
+              )}
+              {state === 'idle' && recentlyCompletedRecording && (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              )}
+              <span>{statusText}</span>
+            </span>
+
+            {!isActive && (
+              <span
+                dir="ltr"
+                className="font-mono text-xs font-medium tabular-nums text-[#98A0AD]"
+              >
+                {resolutionLabel} · {settings.fps} fps
+              </span>
+            )}
+          </div>
+
+          {/* Idle / Error / Busy Headline */}
+          {!isActive && (
+            <div className="mt-5 flex flex-col items-center">
+              <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-[#151821]">
+                {state === 'error' ? (
+                  <ShieldAlert className="h-5 w-5 text-[#E5484D]" strokeWidth={1.75} />
+                ) : capabilities.isMobileBrowser ? (
+                  <Smartphone className="h-5 w-5 text-[#E5A93C]" strokeWidth={1.75} />
+                ) : (
+                  <Monitor className="h-5 w-5 text-[#F4F5F7]" strokeWidth={1.65} />
+                )}
+              </div>
+
+              <h1 className="text-balance text-xl font-semibold tracking-tight text-[#F4F5F7] sm:text-2xl">
+                {state === 'idle' ? t.home.title : t.states[state]}
+              </h1>
+
+              <p className="mt-1.5 max-w-sm text-balance text-xs leading-relaxed text-[#98A0AD] sm:text-sm">
+                {state === 'error' && error?.message
+                  ? error.message
+                  : t.home.subtitle}
+              </p>
             </div>
           )}
 
-          {/* Status line */}
-          <div className="flex items-center gap-2.5">
-            {isActive && (
-              <span
-                aria-hidden="true"
-                className={`h-2.5 w-2.5 rounded-full ${
-                  state === 'recording' ? 'bg-[#E5484D] animate-pulse' : 'bg-[#E5A93C]'
-                }`}
-              />
-            )}
-            <h1 className="text-balance text-2xl font-semibold tracking-tight text-[#F5F5F2]">
-              {state === 'idle' ? t.home.title : t.states[state]}
-            </h1>
-          </div>
-
-          <p className="mt-2 max-w-sm text-balance text-sm leading-relaxed text-[#9A9A96]">
-            {state === 'error' && error?.message
-              ? error.message
-              : t.home.subtitle}
-          </p>
-
-          {/* Live elapsed duration & real encoded bytes during active session */}
+          {/* Active recording telemetry */}
           {isActive && (
-            <div className="mt-6 flex items-baseline gap-4">
-              <span
+            <div className="mt-5 flex flex-col items-center">
+              <div
                 dir="ltr"
-                className="font-mono text-4xl font-semibold tabular-nums text-[#F5F5F2]"
+                className="font-mono text-4xl font-semibold tabular-nums tracking-tight text-[#F4F5F7] sm:text-5xl"
               >
                 {formatDuration(elapsedMs)}
-              </span>
-              <span aria-hidden="true" className="text-white/25">
-                ·
-              </span>
-              <span
-                dir="ltr"
-                className="font-mono text-sm tabular-nums text-[#9A9A96]"
-              >
-                {formatBytes(recordedBytes)}
-              </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[#98A0AD]">
+                <span dir="ltr" className="font-mono tabular-nums text-[#F4F5F7]">
+                  {formatBytes(recordedBytes)}
+                </span>
+                <span aria-hidden="true" className="text-white/20">
+                  ·
+                </span>
+                <span>{audioLabel}</span>
+                <span aria-hidden="true" className="text-white/20">
+                  ·
+                </span>
+                <span dir="ltr" className="font-mono tabular-nums">
+                  {resolutionLabel} · {settings.fps} fps
+                </span>
+              </div>
             </div>
           )}
 
-          {/* Unboxed active config readout */}
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-[#9A9A96]">
-            <span dir="ltr" className="font-mono tabular-nums text-[#F5F5F2]">
-              {resolutionLabel}
-            </span>
-            <span aria-hidden="true" className="text-white/25">
-              ·
-            </span>
-            <span dir="ltr" className="font-mono tabular-nums text-[#F5F5F2]">
-              {settings.fps} fps
-            </span>
-            <span aria-hidden="true" className="text-white/25">
-              ·
-            </span>
-            <span>{audioLabel}</span>
-            {capabilities.estimatedFreeBytes !== null && (
-              <>
-                <span aria-hidden="true" className="text-white/25">
-                  ·
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span dir="ltr" className="font-mono tabular-nums">
-                    {formatBytes(capabilities.estimatedFreeBytes)}
-                  </span>
-                  <span>{t.home.freeStorageLabel}</span>
-                </span>
-              </>
-            )}
-          </div>
-
-          {/* Primary tactile Start / Stop / Pause controls */}
-          <div className="mt-8 flex items-center justify-center gap-5">
+          {/* Tactile Record / Pause / Stop Controls */}
+          <div className="mt-6 flex items-center justify-center gap-5">
             {isActive ? (
               <>
-                {capabilities.supportsPauseResume && (
+                {capabilities.supportsPauseResume ? (
                   <button
                     type="button"
                     onClick={
@@ -230,7 +262,7 @@ export function RecorderHomeScreen({
                     aria-label={
                       state === 'paused' ? t.actions.resume : t.actions.pause
                     }
-                    className="flex h-14 w-14 items-center justify-center rounded-full bg-[#0E0E11] text-[#F5F5F2] ring-1 ring-white/15 transition-colors hover:bg-[#17171C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93C]"
+                    className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-[#151821] text-[#F4F5F7] transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93C]"
                   >
                     {state === 'paused' ? (
                       <Play className="h-5 w-5" strokeWidth={2} />
@@ -238,6 +270,8 @@ export function RecorderHomeScreen({
                       <Pause className="h-5 w-5" strokeWidth={2} />
                     )}
                   </button>
+                ) : (
+                  <span className="sr-only">{t.home.pauseUnavailable}</span>
                 )}
 
                 {!isIosNative && (
@@ -259,22 +293,22 @@ export function RecorderHomeScreen({
                 onClick={onStartRecording}
                 disabled={!canStart}
                 aria-label={state === 'error' ? t.actions.retry : t.actions.start}
-                className={`group relative flex h-[96px] w-[96px] items-center justify-center rounded-full ring-2 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E5A93C] ${
+                className={`group relative flex h-[92px] w-[92px] items-center justify-center rounded-full ring-2 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E5A93C] ${
                   canStart
-                    ? 'ring-[#F5F5F2] active:scale-[0.94]'
+                    ? 'ring-[#F4F5F7] active:scale-[0.94]'
                     : 'cursor-not-allowed ring-white/20'
                 }`}
               >
                 <span
-                  className={`h-[76px] w-[76px] rounded-full bg-[#E5484D] transition-transform duration-150 group-active:scale-90 ${
-                    canStart ? 'opacity-100' : 'opacity-40'
+                  className={`h-[72px] w-[72px] rounded-full bg-[#E5484D] transition-transform duration-150 group-active:scale-90 ${
+                    canStart ? 'opacity-100' : 'opacity-35'
                   }`}
                 />
               </button>
             )}
           </div>
 
-          <p className="mt-3 text-xs font-medium text-[#9A9A96]">
+          <p className="mt-3 text-xs font-medium text-[#98A0AD]">
             {isActive && isIosNative
               ? t.home.iosBroadcastNote
               : isActive
@@ -284,51 +318,181 @@ export function RecorderHomeScreen({
                   : t.actions.start}
           </p>
 
-          {/* Honest browser / native bridge limitation notices */}
+          {/* Completed status banner */}
+          {!isActive && recentlyCompletedRecording && (
+            <div className="mt-5 flex w-full items-center justify-between gap-3 rounded-xl border border-[#34D399]/30 bg-[#34D399]/8 px-3.5 py-2.5 text-start">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#34D399]">
+                  {t.home.completedTitle}
+                </p>
+                <p className="truncate text-xs text-[#F4F5F7]/85">
+                  {t.home.completedSaved}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDismissCompleted();
+                    onOpenRecordings();
+                  }}
+                  className="inline-flex min-h-[38px] items-center rounded-lg bg-[#34D399]/16 px-3 text-xs font-semibold text-[#34D399] hover:bg-[#34D399]/24"
+                >
+                  {t.actions.viewRecordings}
+                </button>
+                <button
+                  type="button"
+                  onClick={onDismissCompleted}
+                  aria-label={t.actions.close}
+                  className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-[#98A0AD] hover:text-[#F4F5F7]"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Quick setup summary & interactive mic switch */}
+          {!isActive && (
+            <div className="mt-5 w-full overflow-hidden rounded-xl border border-white/10 bg-[#151821] text-start">
+              <div className="grid grid-cols-2 gap-px bg-white/8">
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="flex min-h-[56px] min-w-0 items-center justify-between gap-2 bg-[#151821] px-3 py-2.5 text-start transition-colors hover:bg-[#1B1F2B]"
+                >
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[11px] text-[#98A0AD]">
+                      <Video className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+                      <span className="truncate">{t.home.quickResLabel}</span>
+                    </p>
+                    <p
+                      dir="ltr"
+                      className="mt-0.5 truncate font-mono text-xs font-medium tabular-nums text-[#F4F5F7]"
+                    >
+                      {resolutionLabel} · {settings.fps}fps
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleMicrophone}
+                  disabled={!capabilities.supportsMicrophone}
+                  className="flex min-h-[56px] min-w-0 items-center justify-between gap-2 bg-[#151821] px-3 py-2.5 text-start transition-colors hover:bg-[#1B1F2B] disabled:opacity-50"
+                >
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[11px] text-[#98A0AD]">
+                      {settings.includeMicrophone ? (
+                        <Mic className="h-3 w-3 shrink-0 text-[#E5A93C]" strokeWidth={1.8} />
+                      ) : (
+                        <MicOff className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+                      )}
+                      <span className="truncate">{t.home.micToggleLabel}</span>
+                    </p>
+                    <p className="mt-0.5 truncate text-xs font-medium text-[#F4F5F7]">
+                      {settings.includeMicrophone ? t.home.micOn : t.home.micOff}
+                    </p>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      settings.includeMicrophone ? 'bg-[#E5A93C]' : 'bg-white/20'
+                    }`}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="flex min-h-[56px] min-w-0 items-center justify-between gap-2 bg-[#151821] px-3 py-2.5 text-start transition-colors hover:bg-[#1B1F2B]"
+                >
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[11px] text-[#98A0AD]">
+                      <Timer className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+                      <span className="truncate">{t.home.quickCountdownLabel}</span>
+                    </p>
+                    <p className="mt-0.5 truncate text-xs font-medium text-[#F4F5F7]">
+                      {settings.countdownSeconds === 0
+                        ? t.settings.countdownOff
+                        : `${settings.countdownSeconds}${t.settings.secondsSuffix}`}
+                    </p>
+                  </div>
+                </button>
+
+                <div className="flex min-h-[56px] min-w-0 items-center justify-between gap-2 bg-[#151821] px-3 py-2.5 text-start">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[11px] text-[#98A0AD]">
+                      <HardDrive className="h-3 w-3 shrink-0" strokeWidth={1.8} />
+                      <span className="truncate">{t.home.quickStorageLabel}</span>
+                    </p>
+                    <p
+                      dir="ltr"
+                      className={`mt-0.5 truncate font-mono text-xs font-medium tabular-nums ${
+                        capabilities.lowStorageWarning
+                          ? 'text-[#E5A93C]'
+                          : 'text-[#F4F5F7]'
+                      }`}
+                    >
+                      {capabilities.estimatedFreeBytes !== null
+                        ? `${formatBytes(capabilities.estimatedFreeBytes)} ${t.home.freeStorageLabel}`
+                        : t.home.storageUnknown}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="flex min-h-[44px] w-full items-center justify-center border-t border-white/8 bg-[#151821] px-4 text-xs font-medium text-[#E5A93C] transition-colors hover:bg-[#1B1F2B]"
+              >
+                {t.actions.openSettings}
+              </button>
+            </div>
+          )}
+
+          {/* Honest capability / storage notices */}
+          {isAndroidNative && !capabilities.supportsInternalAudio && (
+            <p className="mt-4 w-full text-start text-xs leading-relaxed text-[#98A0AD]">
+              {t.home.androidInternalNote}
+            </p>
+          )}
+
           {capabilities.isMobileBrowser && (
-            <div className="mt-7 w-full rounded-xl bg-[#0E0E11] px-4 py-3.5 text-start ring-1 ring-[#E5A93C]/25">
+            <div className="mt-4 w-full rounded-xl border border-[#E5A93C]/30 bg-[#151821] px-4 py-3 text-start">
               <p className="text-xs font-semibold text-[#E5A93C]">
                 {t.home.mobileBrowserTitle}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-[#9A9A96]">
+              <p className="mt-1 text-xs leading-relaxed text-[#98A0AD]">
                 {t.home.mobileBrowserBody}
               </p>
             </div>
           )}
 
           {!capabilities.isMobileBrowser && !capabilities.supportsScreenCapture && (
-            <div className="mt-7 w-full rounded-xl bg-[#0E0E11] px-4 py-3.5 text-start ring-1 ring-white/12">
-              <p className="text-xs font-semibold text-[#F5F5F2]">
+            <div className="mt-4 w-full rounded-xl border border-white/12 bg-[#151821] px-4 py-3 text-start">
+              <p className="text-xs font-semibold text-[#F4F5F7]">
                 {t.home.unsupportedTitle}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-[#9A9A96]">
+              <p className="mt-1 text-xs leading-relaxed text-[#98A0AD]">
                 {t.home.unsupportedBody}
               </p>
             </div>
           )}
 
           {capabilities.lowStorageWarning && (
-            <div className="mt-4 flex w-full items-start gap-2.5 rounded-xl bg-[#0E0E11] px-4 py-3 text-start ring-1 ring-[#E5A93C]/30">
+            <div className="mt-4 flex w-full items-start gap-2.5 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/8 px-4 py-3 text-start">
               <AlertTriangle
                 className="mt-0.5 h-4 w-4 shrink-0 text-[#E5A93C]"
-                strokeWidth={1.75}
+                strokeWidth={1.85}
               />
               <p className="text-xs leading-relaxed text-[#E5A93C]">
                 {t.home.lowStorageWarning}
               </p>
             </div>
           )}
-
-          {!isActive && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="mt-6 inline-flex min-h-[40px] items-center justify-center rounded-full bg-white/8 px-5 text-xs font-medium text-[#F5F5F2] transition-colors hover:bg-white/14 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E5A93C]"
-            >
-              {t.actions.openSettings}
-            </button>
-          )}
-        </div>
+        </section>
       )}
     </main>
   );
