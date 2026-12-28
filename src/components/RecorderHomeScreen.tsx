@@ -69,7 +69,7 @@ export function RecorderHomeScreen({
     const hasMic = isActive ? activeAudioStatus.hasMic : settings.includeMicrophone;
     const hasInternal = isActive
       ? activeAudioStatus.hasInternal
-      : settings.includeInternalAudio;
+      : capabilities.supportsInternalAudio && settings.includeInternalAudio;
     if (hasMic && hasInternal) return t.home.audioBoth;
     if (hasInternal) return t.home.audioInternal;
     if (hasMic) return t.home.audioMic;

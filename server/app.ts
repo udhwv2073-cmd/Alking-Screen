@@ -105,6 +105,9 @@ export function createApiApp(deps: ApiAppDependencies) {
   const jobQueue =
     deps.jobQueue ?? createDefaultJobQueue(config, tempManager, gateway);
 
+  // Local companion / preview API: single-user unauthenticated scope.
+  // Production LAN or public exposure requires session/token auth, CORS origin
+  // allowlisting, and per-IP rate limiting on POST /api/jobs endpoints.
   const app = express();
   app.disable('x-powered-by');
 

@@ -33,6 +33,8 @@ export interface ScreenRecorderSettings {
 
 export type RecorderEngineKind = 'web_display_media' | 'android_media_projection' | 'ios_replaykit';
 
+export type AudioSourceKind = 'none' | 'microphone' | 'internal' | 'both' | 'unknown';
+
 export type RecorderErrorCode =
   | 'not_supported'
   | 'insecure_context'
@@ -88,6 +90,8 @@ export interface RecordingMetadata {
   mimeType: string;
   hasMicrophone: boolean;
   hasInternalAudio: boolean;
+  hasAudioTrack?: boolean;
+  audioSource?: AudioSourceKind;
   orientation: 'portrait' | 'landscape';
   engine: RecorderEngineKind;
   thumbnailDataUrl?: string;

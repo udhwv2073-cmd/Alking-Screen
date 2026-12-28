@@ -32,6 +32,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   return {
     nodeEnv,
     isProduction: nodeEnv === 'production',
+    // Defaults to 0.0.0.0 for the isolated container/preview runtime.
+    // Set HOST=127.0.0.1 for local-only desktop runs; before any LAN or public
+    // deployment, place behind authenticated reverse proxy with rate limiting.
     port,
     host: env.HOST ?? '0.0.0.0',
     bodyLimit: '1mb',

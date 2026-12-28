@@ -87,10 +87,17 @@ export default function App() {
 
   const handleDeleteRecording = useCallback(
     async (id: string) => {
-      await recorder.deleteRecording(id);
-      showNotice(t.recordings.deletedNotice);
+      const deleted = await recorder.deleteRecording(id);
+      showNotice(
+        deleted ? t.recordings.deletedNotice : t.recordings.deleteFailedNotice,
+      );
     },
-    [recorder, showNotice, t.recordings.deletedNotice],
+    [
+      recorder,
+      showNotice,
+      t.recordings.deleteFailedNotice,
+      t.recordings.deletedNotice,
+    ],
   );
 
   const isRecordingActive =

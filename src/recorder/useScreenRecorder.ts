@@ -7,9 +7,11 @@ import {
 } from './config';
 import {
   detectNativeRecorderBridge,
+  resolveNativePlaybackUri,
   type PluginListenerHandle,
 } from './nativeBridge';
 import {
+  cleanupOrphanedRecordingBlobs,
   deleteLocalRecording,
   estimateLocalStorage,
   getLocalRecordingBlob,
@@ -97,6 +99,12 @@ function buildInitialCapabilities(): ScreenRecorderCapabilities {
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
     preferredMimeType: selectSupportedMimeType(),
     nativeBridge,
+    nativeSupportsPauseResume: nativeBridge.detected
+      ? nativeBridge.platform === 'android'
+      : undefined,
+    nativeSupportsInternalAudio: nativeBridge.detected
+      ? nativeBridge.platform === 'ios'
+      : undefined,
   });
 }
 
@@ -257,6 +265,8 @@ export function useScreenRecorder() {
             userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
             preferredMimeType: 'video/mp4',
             nativeBridge,
+            nativeSupportsPauseResume: nativeCaps.supportsPauseResume,
+            nativeSupportsInternalAudio: Boolean(nativeCaps.supportsInternalAudio),
             storageEstimate: {
               freeBytes: nativeCaps.availableStorageBytes,
               totalBytes: null,
@@ -382,8 +392,35 @@ export function useScreenRecorder() {
     void refreshRecordings();
     void refreshStorageAndCapabilities();
 
+    let orphanTimer: number | null = null;
+    if (!bridge.detected) {
+      // Run non-blocking orphan blob cleanup after initial mount when idle.
+      orphanTimer = window.setTimeout(() => {
+        if (
+          disposed ||
+          startInFlightRef.current ||
+          stopInFlightRef.current ||
+          snapshotRef.current.state !== 'idle'
+        ) {
+          return;
+        }
+        void cleanupOrphanedRecordingBlobs()
+          .then((removed) => {
+            if (!disposed && removed > 0) {
+              appendEvent('storage', `Cleaned up ${removed} orphaned recording blob(s)`);
+            }
+          })
+          .catch(() => {
+            // Keep startup non-blocking if IndexedDB cleanup fails.
+          });
+      }, 1500);
+    }
+
     return () => {
       disposed = true;
+      if (orphanTimer !== null) {
+        window.clearTimeout(orphanTimer);
+      }
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       handles.forEach((handle) => void handle.remove().catch(() => {}));
       clearTimers();
@@ -537,7 +574,12 @@ export function useScreenRecorder() {
       dispatch({ type: 'REQUEST_CONSENT' });
       appendEvent('permission', 'Requesting native system recording consent');
       try {
-        let effectiveSettings = settings;
+        let effectiveSettings: ScreenRecorderSettings = {
+          ...settings,
+          includeInternalAudio: capabilities.supportsInternalAudio
+            ? settings.includeInternalAudio
+            : false,
+        };
         if (settings.includeMicrophone) {
           const perm = await bridge.plugin.requestMicrophonePermission();
           if (!perm.granted) {
@@ -545,7 +587,7 @@ export function useScreenRecorder() {
               'audio',
               'Microphone permission denied; continuing with video only.',
             );
-            effectiveSettings = { ...settings, includeMicrophone: false };
+            effectiveSettings = { ...effectiveSettings, includeMicrophone: false };
           }
         }
         await bridge.plugin.startRecording(effectiveSettings);
@@ -716,7 +758,9 @@ export function useScreenRecorder() {
 
   const loadRecordingObjectUrl = useCallback(
     async (recording: RecordingMetadata): Promise<string | null> => {
-      if (recording.nativeUri) return recording.nativeUri;
+      if (recording.nativeUri) {
+        return resolveNativePlaybackUri(recording.nativeUri);
+      }
       const blob = await getLocalRecordingBlob(recording.id);
       if (!blob) return null;
       return URL.createObjectURL(blob);
@@ -781,19 +825,29 @@ export function useScreenRecorder() {
   );
 
   const deleteRecording = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
+      if (!id || typeof id !== 'string') {
+        appendEvent('error', 'Invalid recording identifier.');
+        return false;
+      }
+
       const bridge = detectNativeRecorderBridge();
       if (bridge.detected && bridge.plugin) {
         try {
-          await bridge.plugin.deleteRecording({ id });
+          const res = await bridge.plugin.deleteRecording({ id });
+          if (!res?.deleted) {
+            appendEvent('error', 'Unable to delete recording file on device.');
+            return false;
+          }
           await refreshRecordings();
           await refreshStorageAndCapabilities();
           appendEvent('storage', 'Deleted recording');
+          return true;
         } catch (err) {
           const mapped = mapRecorderError(err);
           appendEvent('error', mapped.message);
+          return false;
         }
-        return;
       }
 
       try {
@@ -801,9 +855,11 @@ export function useScreenRecorder() {
         await refreshRecordings();
         await refreshStorageAndCapabilities();
         appendEvent('storage', 'Deleted recording from local storage');
+        return true;
       } catch (err) {
         const mapped = mapRecorderError(err);
         appendEvent('error', mapped.message);
+        return false;
       }
     },
     [appendEvent, refreshRecordings, refreshStorageAndCapabilities],

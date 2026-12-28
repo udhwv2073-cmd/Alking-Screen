@@ -57,6 +57,7 @@ export interface TranslationDictionary {
     audioMic: string;
     audioInternal: string;
     audioBoth: string;
+    audioRecorded: string;
   };
   recordings: {
     title: string;
@@ -67,6 +68,8 @@ export interface TranslationDictionary {
     downloadedNotice: string;
     shareFailedNotice: string;
     deletedNotice: string;
+    deleteFailedNotice: string;
+    playbackUnavailable: string;
     metaResolution: string;
     metaDuration: string;
     metaSize: string;
@@ -164,6 +167,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       audioMic: 'Mic',
       audioInternal: 'System',
       audioBoth: 'System + Mic',
+      audioRecorded: 'Audio',
     },
     recordings: {
       title: 'Recordings',
@@ -175,6 +179,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       downloadedNotice: 'Recording downloaded locally.',
       shareFailedNotice: 'Sharing was cancelled or unavailable.',
       deletedNotice: 'Recording deleted.',
+      deleteFailedNotice: 'Unable to delete recording.',
+      playbackUnavailable: 'Playback is unavailable for this recording on this device.',
       metaResolution: 'Resolution',
       metaDuration: 'Duration',
       metaSize: 'File size',
@@ -272,6 +278,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       audioMic: 'Mikrofon',
       audioInternal: 'System',
       audioBoth: 'System + Mikro',
+      audioRecorded: 'Audio',
     },
     recordings: {
       title: 'Aufnahmen',
@@ -283,6 +290,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       downloadedNotice: 'Aufnahme lokal heruntergeladen.',
       shareFailedNotice: 'Teilen abgebrochen oder nicht verfügbar.',
       deletedNotice: 'Aufnahme gelöscht.',
+      deleteFailedNotice: 'Aufnahme konnte nicht gelöscht werden.',
+      playbackUnavailable: 'Die Wiedergabe dieser Aufnahme ist auf diesem Gerät nicht verfügbar.',
       metaResolution: 'Auflösung',
       metaDuration: 'Dauer',
       metaSize: 'Dateigröße',
@@ -380,6 +389,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       audioMic: 'الميكروفون',
       audioInternal: 'النظام',
       audioBoth: 'النظام + الميكروفون',
+      audioRecorded: 'صوت',
     },
     recordings: {
       title: 'التسجيلات',
@@ -391,6 +401,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       downloadedNotice: 'تم تنزيل التسجيل محليًا.',
       shareFailedNotice: 'تم إلغاء المشاركة أو غير متاحة.',
       deletedNotice: 'تم حذف التسجيل.',
+      deleteFailedNotice: 'تعذر حذف التسجيل.',
+      playbackUnavailable: 'تعذر تشغيل هذا التسجيل على هذا الجهاز.',
       metaResolution: 'الدقة',
       metaDuration: 'المدة',
       metaSize: 'حجم الملف',

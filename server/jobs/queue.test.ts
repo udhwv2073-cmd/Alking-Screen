@@ -395,4 +395,54 @@ test('job queue enforces maxRetries policy and never auto-retries cancelled jobs
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
 
+test('job queue restoreSnapshot rejects malformed records, traversal IDs, and music-policy violations', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'alking-qsanitize-'));
+  const snapshotPath = path.join(tmpRoot, 'jobs.json');
 
+  const validBase = {
+    id: 'job-valid-1',
+    type: 'system.noop',
+    status: 'succeeded',
+    progress: 100,
+    createdAt: 1000,
+    startedAt: 1005,
+    completedAt: 1010,
+    error: null,
+    result: { ok: true },
+    metadata: {},
+    attempts: 1,
+    maxRetries: 0,
+  };
+
+  fs.writeFileSync(
+    snapshotPath,
+    JSON.stringify([
+      { record: { ...validBase, id: '../evil-id' }, payload: {} },
+      { record: { ...validBase, id: 'job-bad-type', type: 'shell.exec' }, payload: {} },
+      { record: { ...validBase, id: 'job-bad-status', status: 'bogus' }, payload: {} },
+      { record: { ...validBase, id: 'job-bad-progress', progress: 180 }, payload: {} },
+      {
+        record: { ...validBase, id: 'job-music-policy' },
+        payload: { prompt: 'background music track' },
+      },
+      { record: { ...validBase, id: 'job-bad-payload' }, payload: ['not-an-object'] },
+      { record: { ...validBase, id: 'job-valid-1' }, payload: { label: 'clean' } },
+      // Duplicate ID must be dropped.
+      { record: { ...validBase, id: 'job-valid-1' }, payload: { label: 'dup' } },
+    ]),
+  );
+
+  const queue = new BackgroundJobQueue({
+    tempManager: new SecureTempManager(tmpRoot),
+    persistenceFilePath: snapshotPath,
+  });
+
+  const restored = queue.listJobs();
+  assert.equal(restored.length, 1);
+  assert.equal(restored[0].id, 'job-valid-1');
+  assert.throws(() => queue.getJob('../evil-id'), /Invalid jobId/i);
+  assert.equal(queue.getJob('job-bad-type'), null);
+  assert.equal(queue.getJob('job-music-policy'), null);
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});

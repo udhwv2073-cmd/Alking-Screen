@@ -135,6 +135,8 @@ export interface CapabilityProbeInput {
     platform: 'android' | 'ios' | 'web';
     engine?: RecorderEngineKind;
   };
+  nativeSupportsPauseResume?: boolean;
+  nativeSupportsInternalAudio?: boolean;
   storageEstimate?: { freeBytes: number | null; totalBytes: number | null };
 }
 
@@ -155,6 +157,11 @@ export function buildRecorderCapabilities(
         ? 'android_media_projection'
         : 'ios_replaykit');
     const freeBytes = input.storageEstimate?.freeBytes ?? null;
+    const supportsInternalAudio =
+      input.nativeSupportsInternalAudio ?? platform === 'ios';
+    const supportsPauseResume =
+      input.nativeSupportsPauseResume ?? platform === 'android';
+
     return {
       engine,
       nativeBridgeDetected: true,
@@ -163,10 +170,10 @@ export function buildRecorderCapabilities(
       isSecureContext: true,
       supportsScreenCapture: true,
       supportsFullDeviceCapture: true,
-      supportsPauseResume: platform === 'android',
+      supportsPauseResume,
       supportsMicrophone: true,
-      supportsInternalAudio: true,
-      internalAudioCaveat: 'native_os_policy',
+      supportsInternalAudio,
+      internalAudioCaveat: supportsInternalAudio ? 'native_os_policy' : 'unsupported',
       supportsLocalStorage: true,
       supportsWebShareFiles: true,
       preferredMimeType: 'video/mp4',

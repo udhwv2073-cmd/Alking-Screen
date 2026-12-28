@@ -33,6 +33,9 @@ import java.io.File
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Capacitor Android plugin connecting the dedicated Alking Screen Recorder UI
@@ -61,6 +64,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
     companion object {
         private val SAFE_RECORDING_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,80}$")
         private const val STOP_TIMEOUT_MS = 8_000L
+        private const val MAX_THUMBNAIL_LIST_COUNT = 24
+        private const val MAX_THUMBNAIL_BASE64_CHARS = 48_000
     }
 
     private val startLock = Any()
@@ -69,10 +74,11 @@ class AlkingScreenRecorderPlugin : Plugin() {
     private var pendingStopCall: PluginCall? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var stopTimeoutRunnable: Runnable? = null
+    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun load() {
         super.load()
-        ScreenRecordForegroundService.eventListener = object : ScreenRecordForegroundService.EventListener {
+        ScreenRecordForegroundService.setEventListener(object : ScreenRecordForegroundService.EventListener {
             override fun onStateChanged(state: String, elapsedMs: Long, recordedBytes: Long) {
                 val payload = JSObject().apply {
                     put("state", state)
@@ -85,13 +91,16 @@ class AlkingScreenRecorderPlugin : Plugin() {
             override fun onRecordingComplete(fileMeta: JSObject) {
                 val fileId = fileMeta.getString("id")
                 val safeFile = resolveRecordingFile(fileId)
-                if (safeFile != null && safeFile.exists() && safeFile.length() > 0L) {
-                    extractThumbnailDataUrl(safeFile)?.let { thumb ->
-                        fileMeta.put("thumbnailDataUrl", thumb)
+                runOnIoExecutor {
+                    val enriched = JSObject(fileMeta.toString())
+                    if (safeFile != null && safeFile.exists() && safeFile.length() > 0L) {
+                        extractThumbnailDataUrl(safeFile)?.let { thumb ->
+                            enriched.put("thumbnailDataUrl", thumb)
+                        }
                     }
-                }
-                mainHandler.post {
-                    notifyListeners("recordingComplete", JSObject().put("file", fileMeta))
+                    mainHandler.post {
+                        notifyListeners("recordingComplete", JSObject().put("file", enriched))
+                    }
                 }
             }
 
@@ -112,12 +121,12 @@ class AlkingScreenRecorderPlugin : Plugin() {
                     notifyListeners("audioWarning", JSObject().put("message", message))
                 }
             }
-        }
+        })
     }
 
     override fun handleOnDestroy() {
-        ScreenRecordForegroundService.eventListener = null
-        ScreenRecordForegroundService.stopCompletionListener = null
+        ScreenRecordForegroundService.setEventListener(null)
+        ScreenRecordForegroundService.setStopCompletionListener(null)
         synchronized(startLock) {
             pendingStartCall = null
         }
@@ -126,6 +135,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
             stopTimeoutRunnable = null
             pendingStopCall = null
         }
+        ioExecutor.shutdownNow()
         super.handleOnDestroy()
     }
 
@@ -137,15 +147,17 @@ class AlkingScreenRecorderPlugin : Plugin() {
         } catch (_: Exception) {
             null
         }
+        val snapshot = ScreenRecordForegroundService.getStateSnapshot()
         val result = JSObject().apply {
             put("platform", "android")
             put("engine", "android_media_projection")
             put("supportsPauseResume", Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
-            put("supportsInternalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            // Internal playback capture (AudioPlaybackCaptureConfiguration + muxer) is not implemented yet.
+            put("supportsInternalAudio", false)
             put("availableStorageBytes", availableBytes)
-            put("activeState", ScreenRecordForegroundService.currentState)
-            put("elapsedMs", ScreenRecordForegroundService.lastElapsedMs)
-            put("recordedBytes", ScreenRecordForegroundService.lastRecordedBytes)
+            put("activeState", snapshot.state)
+            put("elapsedMs", snapshot.elapsedMs)
+            put("recordedBytes", snapshot.recordedBytes)
         }
         call.resolve(result)
     }
@@ -199,6 +211,16 @@ class AlkingScreenRecorderPlugin : Plugin() {
 
     @PermissionCallback
     private fun notificationPermissionCallback(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            mainHandler.post {
+                notifyListeners(
+                    "audioWarning",
+                    JSObject().put("message", "Notification permission denied; recording status notification may be hidden.")
+                )
+            }
+        }
         launchSystemCaptureConsent(call)
     }
 
@@ -285,7 +307,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
             stopTimeoutRunnable = timeout
             mainHandler.postDelayed(timeout, STOP_TIMEOUT_MS)
 
-            ScreenRecordForegroundService.stopCompletionListener =
+            ScreenRecordForegroundService.setStopCompletionListener(
                 object : ScreenRecordForegroundService.StopCompletionListener {
                     override fun onStopCompleted(fileMeta: JSObject?, errorMessage: String?) {
                         mainHandler.post {
@@ -293,6 +315,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
                         }
                     }
                 }
+            )
         }
 
         val sent = sendServiceAction(ScreenRecordForegroundService.ACTION_STOP)
@@ -306,7 +329,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
         synchronized(stopLock) {
             stopTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
             stopTimeoutRunnable = null
-            ScreenRecordForegroundService.stopCompletionListener = null
+            ScreenRecordForegroundService.setStopCompletionListener(null)
             callToResolve = pendingStopCall
             pendingStopCall = null
         }
@@ -314,12 +337,20 @@ class AlkingScreenRecorderPlugin : Plugin() {
         callToResolve ?: return
         if (fileMeta != null) {
             val safeFile = resolveRecordingFile(fileMeta.getString("id"))
-            if (safeFile != null && safeFile.exists() && safeFile.length() > 0L) {
-                extractThumbnailDataUrl(safeFile)?.let { thumb ->
-                    fileMeta.put("thumbnailDataUrl", thumb)
+            val copyMeta = JSObject(fileMeta.toString())
+            val scheduled = runOnIoExecutor {
+                if (safeFile != null && safeFile.exists() && safeFile.length() > 0L) {
+                    extractThumbnailDataUrl(safeFile)?.let { thumb ->
+                        copyMeta.put("thumbnailDataUrl", thumb)
+                    }
+                }
+                mainHandler.post {
+                    callToResolve.resolve(JSObject().put("file", copyMeta))
                 }
             }
-            callToResolve.resolve(JSObject().put("file", fileMeta))
+            if (!scheduled) {
+                callToResolve.resolve(JSObject().put("file", copyMeta))
+            }
         } else if (errorMessage != null) {
             callToResolve.reject(errorMessage, "recording_finalize_failed")
         } else {
@@ -330,26 +361,46 @@ class AlkingScreenRecorderPlugin : Plugin() {
     @PluginMethod
     fun listRecordings(call: PluginCall) {
         val dir = getRecordingsDirectory()
-        if (ScreenRecordForegroundService.currentState == "idle") {
-            ScreenRecordForegroundService.cleanupAbandonedTempFiles(dir, null)
-        }
-        val files = dir.listFiles { file ->
-            file.isFile &&
-                file.extension.equals("mp4", ignoreCase = true) &&
-                !file.name.endsWith(".part", ignoreCase = true) &&
-                !file.name.endsWith(".tmp", ignoreCase = true) &&
-                file.length() > 0L &&
-                resolveRecordingFile(file.nameWithoutExtension) != null
-        }
-            ?.sortedByDescending { it.lastModified() }
-            ?: emptyList()
+        val scheduled = runOnIoExecutor {
+            try {
+                if (ScreenRecordForegroundService.currentState == "idle") {
+                    ScreenRecordForegroundService.cleanupAbandonedTempFiles(dir, null)
+                }
+                val files = dir.listFiles { file ->
+                    file.isFile &&
+                        file.extension.equals("mp4", ignoreCase = true) &&
+                        !file.name.endsWith(".part", ignoreCase = true) &&
+                        !file.name.endsWith(".tmp", ignoreCase = true) &&
+                        file.length() > 0L &&
+                        resolveRecordingFile(file.nameWithoutExtension) != null
+                }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?: emptyList()
 
-        val jsonList = JSArray()
-        for (file in files) {
-            val meta = inspectVideoFile(file)
-            jsonList.put(meta)
+                val jsonList = JSArray()
+                files.forEachIndexed { index, file ->
+                    val includeThumbnail = index < MAX_THUMBNAIL_LIST_COUNT
+                    jsonList.put(inspectVideoFile(file, includeThumbnail))
+                }
+                val payload = JSObject().put("files", jsonList)
+                mainHandler.post { call.resolve(payload) }
+            } catch (_: Exception) {
+                mainHandler.post { call.reject("Unable to enumerate recordings.", "storage_error") }
+            }
         }
-        call.resolve(JSObject().put("files", jsonList))
+        if (!scheduled) {
+            call.reject("Recorder plugin is shutting down.", "storage_error")
+        }
+    }
+
+    private fun runOnIoExecutor(task: () -> Unit): Boolean {
+        if (ioExecutor.isShutdown) return false
+        return try {
+            ioExecutor.execute(task)
+            true
+        } catch (_: RejectedExecutionException) {
+            false
+        }
     }
 
     @PluginMethod
@@ -444,11 +495,13 @@ class AlkingScreenRecorderPlugin : Plugin() {
         }
     }
 
-    private fun inspectVideoFile(file: File): JSObject {
+    private fun inspectVideoFile(file: File, includeThumbnail: Boolean = true): JSObject {
+        val fileId = file.nameWithoutExtension
+        val knownLast = ScreenRecordForegroundService.getLastSavedMetaIfMatches(fileId)
         val obj = JSObject().apply {
-            put("id", file.nameWithoutExtension)
+            put("id", fileId)
             put("uri", file.toURI().toString())
-            put("title", file.nameWithoutExtension)
+            put("title", fileId)
             put("sizeBytes", file.length())
             put("mimeType", "video/mp4")
             put("createdAt", file.lastModified())
@@ -456,8 +509,10 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("width", 0)
             put("height", 0)
             put("fps", 30)
-            put("hasMicrophone", false)
+            put("hasMicrophone", knownLast?.optBoolean("hasMicrophone", false) ?: false)
             put("hasInternalAudio", false)
+            put("hasAudioTrack", false)
+            put("audioSource", "none")
         }
 
         val retriever = MediaMetadataRetriever()
@@ -470,8 +525,19 @@ class AlkingScreenRecorderPlugin : Plugin() {
             obj.put("durationMs", duration)
             obj.put("width", width)
             obj.put("height", height)
-            obj.put("hasInternalAudio", hasAudio)
-            extractThumbnailDataUrl(retriever)?.let { obj.put("thumbnailDataUrl", it) }
+            obj.put("hasAudioTrack", hasAudio)
+            // Never infer internal audio solely from METADATA_KEY_HAS_AUDIO.
+            obj.put("hasInternalAudio", false)
+            if (knownLast != null) {
+                val micVerified = knownLast.optBoolean("hasMicrophone", false)
+                obj.put("hasMicrophone", micVerified)
+                obj.put("audioSource", if (micVerified) "microphone" else if (hasAudio) "unknown" else "none")
+            } else {
+                obj.put("audioSource", if (hasAudio) "unknown" else "none")
+            }
+            if (includeThumbnail) {
+                extractThumbnailDataUrl(retriever)?.let { obj.put("thumbnailDataUrl", it) }
+            }
         } catch (_: Exception) {
             // Skip broken metadata cleanly without crashing list enumeration.
         } finally {
@@ -507,7 +573,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
         }
         var scaled: Bitmap? = null
         return try {
-            val maxEdge = 360
+            val maxEdge = 280
             val scale = minOf(1f, maxEdge.toFloat() / maxOf(rawFrame.width, rawFrame.height).toFloat())
             scaled = if (scale < 1f) {
                 Bitmap.createScaledBitmap(
@@ -520,9 +586,13 @@ class AlkingScreenRecorderPlugin : Plugin() {
                 rawFrame
             }
             val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 76, out)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 68, out)
             val base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            "data:image/jpeg;base64,$base64"
+            if (base64.length > MAX_THUMBNAIL_BASE64_CHARS) {
+                null
+            } else {
+                "data:image/jpeg;base64,$base64"
+            }
         } catch (_: Exception) {
             null
         } finally {

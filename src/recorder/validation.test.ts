@@ -162,6 +162,54 @@ test('normalizeNativeRecordingFile rejects invalid/temp/empty files and clamps n
   );
 });
 
+test('normalizeNativeRecordingFile keeps audioSource and hasAudioTrack truthful without inferring internal audio', () => {
+  const unknownAudio = normalizeNativeRecordingFile(
+    {
+      id: 'alking_screen_unattributed',
+      uri: 'file:///storage/AlkingRecordings/alking_screen_unattributed.mp4',
+      title: 'Clip A',
+      durationMs: 2500,
+      sizeBytes: 512_000,
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      mimeType: 'video/mp4',
+      hasMicrophone: false,
+      hasInternalAudio: false,
+      hasAudioTrack: true,
+      audioSource: 'unknown',
+      createdAt: 1_700_000_000_100,
+    },
+    'android_media_projection',
+  );
+  assert.ok(unknownAudio);
+  assert.equal(unknownAudio.hasMicrophone, false);
+  assert.equal(unknownAudio.hasInternalAudio, false);
+  assert.equal(unknownAudio.hasAudioTrack, true);
+  assert.equal(unknownAudio.audioSource, 'unknown');
+
+  const legacyNoTrackFields = normalizeNativeRecordingFile(
+    {
+      id: 'alking_screen_legacy',
+      uri: 'file:///storage/AlkingRecordings/alking_screen_legacy.mp4',
+      title: 'Legacy',
+      durationMs: 1200,
+      sizeBytes: 120_000,
+      width: 720,
+      height: 1280,
+      fps: 30,
+      mimeType: 'video/mp4',
+      hasMicrophone: true,
+      hasInternalAudio: false,
+      createdAt: 1_700_000_000_200,
+    },
+    'android_media_projection',
+  );
+  assert.ok(legacyNoTrackFields);
+  assert.equal(legacyNoTrackFields.hasAudioTrack, true);
+  assert.equal(legacyNoTrackFields.audioSource, 'microphone');
+});
+
 test('isValidRecordingMetadata and findOrphanedBlobKeys preserve valid recordings', () => {
   const good = {
     id: 'rec-1',

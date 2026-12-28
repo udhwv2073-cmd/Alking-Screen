@@ -24,24 +24,33 @@ export function RecordingsPlaybackModal({
   onDelete,
 }: RecordingsPlaybackModalProps) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [loadAttempted, setLoadAttempted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setConfirmDelete(false);
+    setLoadAttempted(false);
     if (!recording) {
       setObjectUrl(null);
       return;
     }
     let active = true;
     let createdBlobUrl: string | null = null;
-    void onLoadUrl(recording).then((url) => {
-      if (!active) {
-        if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
-        return;
-      }
-      if (url && url.startsWith('blob:')) createdBlobUrl = url;
-      setObjectUrl(url);
-    });
+    void onLoadUrl(recording)
+      .then((url) => {
+        if (!active) {
+          if (url && url.startsWith('blob:')) URL.revokeObjectURL(url);
+          return;
+        }
+        if (url && url.startsWith('blob:')) createdBlobUrl = url;
+        setObjectUrl(url);
+        setLoadAttempted(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setObjectUrl(null);
+        setLoadAttempted(true);
+      });
     return () => {
       active = false;
       if (createdBlobUrl) {
@@ -68,7 +77,9 @@ export function RecordingsPlaybackModal({
         ? t.home.audioInternal
         : recording.hasMicrophone
           ? t.home.audioMic
-          : t.home.audioNone;
+          : recording.hasAudioTrack || recording.audioSource === 'unknown'
+            ? t.home.audioRecorded
+            : t.home.audioNone;
 
   return (
     <div
@@ -98,14 +109,18 @@ export function RecordingsPlaybackModal({
 
         <div className="flex-1 overflow-y-auto p-5">
           <div className="aspect-video w-full overflow-hidden rounded-xl bg-[#050506] ring-1 ring-white/10">
-            {objectUrl && (
+            {objectUrl ? (
               <video
                 src={objectUrl}
                 controls
                 playsInline
                 className="h-full w-full object-contain"
               />
-            )}
+            ) : loadAttempted ? (
+              <div className="flex h-full w-full items-center justify-center px-6 text-center text-xs text-[#9A9A96]">
+                {t.recordings.playbackUnavailable}
+              </div>
+            ) : null}
           </div>
 
           <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs sm:grid-cols-4">

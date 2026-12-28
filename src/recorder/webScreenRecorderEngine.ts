@@ -31,8 +31,14 @@ export class WebScreenRecorderEngine {
   private hasMicAudio = false;
   private hasInternalAudio = false;
   private mimeType = 'video/webm';
-  private stopPromiseResolver: ((result: ActiveRecordingResult) => void) | null = null;
-  private stopPromiseRejecter: ((err: Error) => void) | null = null;
+  private sessionStarted = false;
+  private isFinalized = false;
+  private interruptionNotified = false;
+  private finalizedResult: ActiveRecordingResult | null = null;
+  private finalizeError: Error | null = null;
+  private activeStopPromise: Promise<ActiveRecordingResult> | null = null;
+  private pendingStopResolve: ((result: ActiveRecordingResult) => void) | null = null;
+  private pendingStopReject: ((err: Error) => void) | null = null;
   private displayEndedListener: (() => void) | null = null;
 
   isSupported(): boolean {
@@ -72,6 +78,14 @@ export class WebScreenRecorderEngine {
     this.totalBytes = 0;
     this.pausedAtMs = null;
     this.accumulatedPausedMs = 0;
+    this.sessionStarted = false;
+    this.isFinalized = false;
+    this.interruptionNotified = false;
+    this.finalizedResult = null;
+    this.finalizeError = null;
+    this.activeStopPromise = null;
+    this.pendingStopResolve = null;
+    this.pendingStopReject = null;
 
     const target = getResolutionTarget(settings.resolution);
     const videoConstraint: MediaTrackConstraints = {
@@ -190,6 +204,7 @@ export class WebScreenRecorderEngine {
     this.mimeType = recorder.mimeType || chosenMime || 'video/webm';
 
     recorder.ondataavailable = (event: BlobEvent) => {
+      if (this.isFinalized) return;
       if (event.data && event.data.size > 0) {
         this.chunks.push(event.data);
         this.totalBytes += event.data.size;
@@ -200,49 +215,16 @@ export class WebScreenRecorderEngine {
     recorder.onerror = () => {
       const err = new Error('MediaRecorder encountered an encoding error.');
       err.name = 'InvalidStateError';
-      if (this.stopPromiseRejecter) {
-        const reject = this.stopPromiseRejecter;
-        this.stopPromiseResolver = null;
-        this.stopPromiseRejecter = null;
-        reject(err);
-      }
-      this.chunks = [];
-      this.cleanupStreams();
+      this.finalizeFailure(err);
     };
 
     recorder.onstop = () => {
-      const now = Date.now();
-      const effectivePaused =
-        this.accumulatedPausedMs +
-        (this.pausedAtMs !== null ? Math.max(0, now - this.pausedAtMs) : 0);
-      const durationMs = Math.max(0, now - this.startedAtMs - effectivePaused);
-      const blob = new Blob(this.chunks, { type: this.mimeType });
-      // Release chunk references immediately so long recordings do not stay pinned in JS heap.
-      this.chunks = [];
-      this.totalBytes = 0;
-
-      const result: ActiveRecordingResult = {
-        blob,
-        width: this.actualWidth,
-        height: this.actualHeight,
-        fps: this.actualFps,
-        mimeType: this.mimeType,
-        hasMicrophone: this.hasMicAudio,
-        hasInternalAudio: this.hasInternalAudio,
-        durationMs,
-      };
-
-      this.cleanupStreams();
-
-      if (this.stopPromiseResolver) {
-        const resolve = this.stopPromiseResolver;
-        this.stopPromiseResolver = null;
-        this.stopPromiseRejecter = null;
-        resolve(result);
-      }
+      this.finalizeSuccess();
     };
 
     const handleEnded = () => {
+      if (this.interruptionNotified) return;
+      this.interruptionNotified = true;
       callbacks.onInterrupted(
         'Screen sharing ended by the browser or operating system.',
       );
@@ -254,7 +236,9 @@ export class WebScreenRecorderEngine {
     try {
       // Emit chunks every second so the live file size counter stays accurate.
       recorder.start(1000);
+      this.sessionStarted = true;
     } catch (err) {
+      this.sessionStarted = false;
       this.chunks = [];
       this.cleanupStreams();
       throw err;
@@ -294,22 +278,118 @@ export class WebScreenRecorderEngine {
   }
 
   async stop(): Promise<ActiveRecordingResult> {
-    if (!this.recorder || this.recorder.state === 'inactive') {
+    if (this.finalizedResult) {
+      return this.finalizedResult;
+    }
+    if (this.finalizeError) {
+      throw this.finalizeError;
+    }
+    if (this.activeStopPromise) {
+      return this.activeStopPromise;
+    }
+    if (!this.sessionStarted || (!this.recorder && !this.isFinalized)) {
       throw new Error('No active screen recording session to stop.');
     }
-    return new Promise<ActiveRecordingResult>((resolve, reject) => {
-      this.stopPromiseResolver = resolve;
-      this.stopPromiseRejecter = reject;
-      try {
-        this.recorder?.stop();
-      } catch (err) {
-        this.stopPromiseResolver = null;
-        this.stopPromiseRejecter = null;
-        this.chunks = [];
-        this.cleanupStreams();
-        reject(err instanceof Error ? err : new Error('Failed to stop recorder.'));
+
+    this.activeStopPromise = new Promise<ActiveRecordingResult>((resolve, reject) => {
+      let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+      this.pendingStopResolve = (result) => {
+        if (safetyTimer !== null) {
+          clearTimeout(safetyTimer);
+          safetyTimer = null;
+        }
+        resolve(result);
+      };
+      this.pendingStopReject = (err) => {
+        if (safetyTimer !== null) {
+          clearTimeout(safetyTimer);
+          safetyTimer = null;
+        }
+        reject(err);
+      };
+
+      const recorder = this.recorder;
+      if (recorder && recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch (err) {
+          this.finalizeFailure(
+            err instanceof Error ? err : new Error('Failed to stop recorder.'),
+          );
+          return;
+        }
+      } else {
+        // External stop (e.g. browser Stop sharing) already transitioned MediaRecorder to inactive.
+        // Wait briefly for queued ondataavailable/onstop before finalizing remaining chunks.
+        safetyTimer = setTimeout(() => {
+          if (!this.isFinalized) {
+            this.finalizeSuccess();
+          }
+        }, 250);
       }
     });
+
+    return this.activeStopPromise;
+  }
+
+  private finalizeSuccess(): void {
+    if (this.isFinalized) return;
+    this.isFinalized = true;
+
+    const now = Date.now();
+    const effectivePaused =
+      this.accumulatedPausedMs +
+      (this.pausedAtMs !== null ? Math.max(0, now - this.pausedAtMs) : 0);
+    const durationMs = Math.max(0, now - this.startedAtMs - effectivePaused);
+    const blob = new Blob(this.chunks, { type: this.mimeType });
+    // Release chunk references immediately so long recordings do not stay pinned in JS heap.
+    this.chunks = [];
+    this.totalBytes = 0;
+
+    const result: ActiveRecordingResult = {
+      blob,
+      width: this.actualWidth,
+      height: this.actualHeight,
+      fps: this.actualFps,
+      mimeType: this.mimeType,
+      hasMicrophone: this.hasMicAudio,
+      hasInternalAudio: this.hasInternalAudio,
+      durationMs,
+    };
+
+    this.cleanupStreams();
+
+    if (!blob || blob.size <= 0) {
+      const emptyErr = new Error('No video data was captured before stopping.');
+      emptyErr.name = 'InvalidStateError';
+      this.finalizeError = emptyErr;
+      const reject = this.pendingStopReject;
+      this.pendingStopResolve = null;
+      this.pendingStopReject = null;
+      reject?.(emptyErr);
+      return;
+    }
+
+    this.finalizedResult = result;
+    const resolve = this.pendingStopResolve;
+    this.pendingStopResolve = null;
+    this.pendingStopReject = null;
+    resolve?.(result);
+  }
+
+  private finalizeFailure(err: Error): void {
+    if (this.isFinalized) return;
+    this.isFinalized = true;
+    this.chunks = [];
+    this.totalBytes = 0;
+    this.cleanupStreams();
+    this.finalizeError = err;
+
+    const reject = this.pendingStopReject;
+    this.pendingStopResolve = null;
+    this.pendingStopReject = null;
+    reject?.(err);
   }
 
   cleanupStreams(): void {
@@ -317,6 +397,11 @@ export class WebScreenRecorderEngine {
     if (videoTrack && this.displayEndedListener) {
       videoTrack.removeEventListener('ended', this.displayEndedListener);
       this.displayEndedListener = null;
+    }
+    if (this.recorder) {
+      this.recorder.ondataavailable = null;
+      this.recorder.onerror = null;
+      this.recorder.onstop = null;
     }
     this.displayStream?.getTracks().forEach((track) => track.stop());
     this.micStream?.getTracks().forEach((track) => track.stop());

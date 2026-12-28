@@ -27,6 +27,7 @@ export function RecordingsScreen({
     if (item.hasMicrophone && item.hasInternalAudio) return t.home.audioBoth;
     if (item.hasInternalAudio) return t.home.audioInternal;
     if (item.hasMicrophone) return t.home.audioMic;
+    if (item.hasAudioTrack || item.audioSource === 'unknown') return t.home.audioRecorded;
     return t.home.audioNone;
   };
 

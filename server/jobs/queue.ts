@@ -567,33 +567,157 @@ export class BackgroundJobQueue {
     }
   }
 
+  private sanitizeRestoredEntry(item: unknown): InternalJobEntry | null {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+    const rawItem = item as Record<string, unknown>;
+    const rawRec = rawItem.record;
+    if (!rawRec || typeof rawRec !== 'object' || Array.isArray(rawRec)) return null;
+    const rec = rawRec as Record<string, unknown>;
+
+    let safeId: string;
+    try {
+      safeId = assertSafeId(rec.id, 'jobId');
+    } catch {
+      return null;
+    }
+
+    if (typeof rec.type !== 'string' || !ALLOWED_JOB_TYPE_SET.has(rec.type)) {
+      return null;
+    }
+
+    const validStatuses = new Set(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
+    if (typeof rec.status !== 'string' || !validStatuses.has(rec.status)) {
+      return null;
+    }
+
+    if (
+      typeof rec.progress !== 'number' ||
+      !Number.isFinite(rec.progress) ||
+      rec.progress < 0 ||
+      rec.progress > 100
+    ) {
+      return null;
+    }
+
+    if (typeof rec.createdAt !== 'number' || !Number.isFinite(rec.createdAt) || rec.createdAt < 0) {
+      return null;
+    }
+
+    if (
+      rec.startedAt !== null &&
+      rec.startedAt !== undefined &&
+      (typeof rec.startedAt !== 'number' || !Number.isFinite(rec.startedAt) || rec.startedAt < 0)
+    ) {
+      return null;
+    }
+
+    if (
+      rec.completedAt !== null &&
+      rec.completedAt !== undefined &&
+      (typeof rec.completedAt !== 'number' ||
+        !Number.isFinite(rec.completedAt) ||
+        rec.completedAt < 0)
+    ) {
+      return null;
+    }
+
+    if (
+      typeof rec.attempts !== 'number' ||
+      !Number.isInteger(rec.attempts) ||
+      rec.attempts < 0
+    ) {
+      return null;
+    }
+
+    if (
+      typeof rec.maxRetries !== 'number' ||
+      !Number.isInteger(rec.maxRetries) ||
+      rec.maxRetries < 0 ||
+      rec.maxRetries > 3
+    ) {
+      return null;
+    }
+
+    const rawMetadata = rec.metadata;
+    if (!rawMetadata || typeof rawMetadata !== 'object' || Array.isArray(rawMetadata)) {
+      return null;
+    }
+
+    const rawPayload =
+      rawItem.payload === undefined ? {} : rawItem.payload;
+    if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+      return null;
+    }
+
+    const rawError = rec.error;
+    let cleanError: JobRecord['error'] = null;
+    if (rawError !== null && rawError !== undefined) {
+      if (typeof rawError !== 'object' || Array.isArray(rawError)) return null;
+      const errObj = rawError as Record<string, unknown>;
+      if (typeof errObj.code !== 'string' || typeof errObj.message !== 'string') return null;
+      cleanError = { code: errObj.code, message: errObj.message };
+    }
+
+    const rawResult = rec.result;
+    let cleanResult: JobRecord['result'] = null;
+    if (rawResult !== null && rawResult !== undefined) {
+      if (typeof rawResult !== 'object' || Array.isArray(rawResult)) return null;
+      cleanResult = structuredClone(rawResult as Record<string, unknown>);
+    }
+
+    const cleanMetadata = structuredClone(rawMetadata as Record<string, unknown>);
+    const cleanPayload = structuredClone(rawPayload as Record<string, unknown>);
+    if (
+      findMusicPolicyViolation(cleanPayload, 'payload') ||
+      findMusicPolicyViolation(cleanMetadata, 'metadata')
+    ) {
+      return null;
+    }
+
+    let status = rec.status as JobRecord['status'];
+    let completedAt = (rec.completedAt ?? null) as number | null;
+    if (status === 'running' || status === 'queued') {
+      status = 'failed';
+      completedAt = Date.now();
+      cleanError = {
+        code: 'interrupted_by_restart',
+        message: 'Server restarted before this job completed. Retry the job to run it again.',
+      };
+    }
+
+    return {
+      record: {
+        id: safeId,
+        type: rec.type as JobType,
+        status,
+        progress: rec.progress,
+        createdAt: rec.createdAt,
+        startedAt: (rec.startedAt ?? null) as number | null,
+        completedAt,
+        error: cleanError,
+        result: cleanResult,
+        metadata: cleanMetadata,
+        attempts: rec.attempts,
+        maxRetries: rec.maxRetries,
+      },
+      payload: cleanPayload,
+      controller: null,
+      activeRunToken: null,
+    };
+  }
+
   private restoreSnapshot(): void {
     if (!this.persistenceFilePath || !fs.existsSync(this.persistenceFilePath)) return;
     try {
       const raw = fs.readFileSync(this.persistenceFilePath, 'utf8');
-      const items = JSON.parse(raw) as Array<{
-        record: JobRecord;
-        payload: Record<string, unknown>;
-      }>;
+      const items = JSON.parse(raw) as unknown;
       if (!Array.isArray(items)) return;
 
       for (const item of items) {
-        if (!item?.record?.id) continue;
-        const rec = item.record;
-        if (rec.status === 'running' || rec.status === 'queued') {
-          rec.status = 'failed';
-          rec.completedAt = Date.now();
-          rec.error = {
-            code: 'interrupted_by_restart',
-            message: 'Server restarted before this job completed. Retry the job to run it again.',
-          };
-        }
-        this.jobs.set(rec.id, {
-          record: rec,
-          payload: item.payload ?? {},
-          controller: null,
-          activeRunToken: null,
-        });
+        const entry = this.sanitizeRestoredEntry(item);
+        if (!entry) continue;
+        if (this.jobs.has(entry.record.id)) continue;
+        this.jobs.set(entry.record.id, entry);
       }
       this.pruneTerminalJobs();
     } catch {

@@ -1,4 +1,5 @@
 import type {
+  AudioSourceKind,
   RecorderEngineKind,
   ScreenRecorderSettings,
   ScreenRecorderState,
@@ -25,6 +26,8 @@ export interface NativeRecordingFile {
   mimeType: string;
   hasMicrophone: boolean;
   hasInternalAudio: boolean;
+  hasAudioTrack?: boolean;
+  audioSource?: AudioSourceKind;
   createdAt: number;
   thumbnailDataUrl?: string;
 }
@@ -82,6 +85,7 @@ interface CapacitorWindowLike {
   Capacitor?: {
     isNativePlatform?: () => boolean;
     getPlatform?: () => string;
+    convertFileSrc?: (filePath: string) => string;
     Plugins?: {
       AlkingScreenRecorder?: AlkingScreenRecorderNativePlugin;
     };
@@ -117,4 +121,71 @@ export function detectNativeRecorderBridge(): NativeBridgeProbeResult {
   }
 
   return { detected: false, platform: 'web', plugin: null };
+}
+
+/**
+ * Converts a local native URI (`file://`, `content://`, or local filesystem path)
+ * into a WebView-compatible URL using `Capacitor.convertFileSrc` without
+ * altering web `blob:`/`http:`/`https:` URLs or double-converting Capacitor URLs.
+ * Keeps original `nativeUri` untouched for filesystem share/delete operations.
+ */
+export function resolveNativePlaybackUri(
+  nativeUri: string | null | undefined,
+  capacitorOverride?: CapacitorWindowLike['Capacitor'],
+): string | null {
+  if (typeof nativeUri !== 'string') return null;
+  const trimmed = nativeUri.trim();
+  if (!trimmed) return null;
+
+  const lower = trimmed.toLowerCase();
+
+  // Reject unsafe script schemes.
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('data:text/html')
+  ) {
+    return null;
+  }
+
+  // Never alter web Blob URLs or already-converted/compatible HTTP(S) URLs.
+  if (
+    lower.startsWith('blob:') ||
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    lower.startsWith('capacitor://') ||
+    trimmed.includes('/_capacitor_file_') ||
+    trimmed.includes('/_capacitor_content_')
+  ) {
+    return trimmed;
+  }
+
+  const isLocalNativeScheme =
+    lower.startsWith('file://') ||
+    lower.startsWith('content://') ||
+    trimmed.startsWith('/');
+  if (!isLocalNativeScheme) {
+    return null;
+  }
+
+  const cap =
+    capacitorOverride ??
+    (typeof window !== 'undefined'
+      ? (window as unknown as CapacitorWindowLike).Capacitor
+      : undefined);
+
+  if (typeof cap?.convertFileSrc === 'function') {
+    try {
+      const converted = cap.convertFileSrc(trimmed);
+      if (typeof converted === 'string' && converted.trim().length > 0) {
+        return converted.trim();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Do not pass raw file:// into WebView when convertFileSrc is unavailable.
+  return null;
 }

@@ -106,3 +106,41 @@ test('buildRecorderCapabilities honestly distinguishes web, mobile browser, Andr
   assert.equal(iosNative.supportsFullDeviceCapture, true);
   assert.equal(iosNative.supportsPauseResume, false);
 });
+
+test('buildRecorderCapabilities reports Android internal audio as unsupported when plugin reports false', () => {
+  const androidTruthful = buildRecorderCapabilities({
+    hasDisplayMedia: false,
+    hasMediaRecorder: false,
+    hasPauseResume: true,
+    hasGetUserMedia: false,
+    hasIndexedDB: false,
+    hasShareFiles: true,
+    isSecureContext: true,
+    userAgent: 'Android',
+    preferredMimeType: 'video/mp4',
+    nativeBridge: { detected: true, platform: 'android' },
+    nativeSupportsPauseResume: true,
+    nativeSupportsInternalAudio: false,
+  });
+
+  assert.equal(androidTruthful.supportsInternalAudio, false);
+  assert.equal(androidTruthful.internalAudioCaveat, 'unsupported');
+  assert.equal(androidTruthful.supportsPauseResume, true);
+
+  const androidLegacyApi = buildRecorderCapabilities({
+    hasDisplayMedia: false,
+    hasMediaRecorder: false,
+    hasPauseResume: false,
+    hasGetUserMedia: false,
+    hasIndexedDB: false,
+    hasShareFiles: true,
+    isSecureContext: true,
+    userAgent: 'Android',
+    preferredMimeType: 'video/mp4',
+    nativeBridge: { detected: true, platform: 'android' },
+    nativeSupportsPauseResume: false,
+    nativeSupportsInternalAudio: false,
+  });
+  assert.equal(androidLegacyApi.supportsPauseResume, false);
+  assert.equal(androidLegacyApi.supportsInternalAudio, false);
+});

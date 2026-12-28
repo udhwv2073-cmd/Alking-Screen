@@ -1,0 +1,17 @@
+{
+  "appId": "com.alking.cameraai",
+  "appName": "Alking Camera AI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "https"
+  },
+  "plugins": {
+    "AlkingScreenRecorder": {
+      "androidForegroundNotificationTitle": "Alking Screen Recorder",
+      "androidForegroundNotificationChannel": "alking_screen_recording",
+      "iosAppGroupIdentifier": "group.com.alking.cameraai.recorder",
+      "iosBroadcastExtensionBundleId": "com.alking.cameraai.BroadcastUploadExtension"
+    }
+  }
+}

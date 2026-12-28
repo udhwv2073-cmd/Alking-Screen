@@ -1,5 +1,6 @@
 package com.alking.cameraai.recorder
 
+import android.Manifest
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -17,6 +19,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.StatFs
@@ -24,6 +27,8 @@ import android.util.DisplayMetrics
 import android.view.Surface
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -85,23 +90,81 @@ class ScreenRecordForegroundService : Service() {
         private const val TEMP_SUFFIX = ".part"
         private const val ABANDONED_TEMP_AGE_MS = 60_000L
 
+        data class StateSnapshot(
+            val state: String,
+            val elapsedMs: Long,
+            val recordedBytes: Long
+        )
+
+        private val companionLock = Any()
+
         @Volatile
         var currentState: String = "idle"
+            private set
 
         @Volatile
         var lastElapsedMs: Long = 0L
+            private set
 
         @Volatile
         var lastRecordedBytes: Long = 0L
+            private set
 
         @Volatile
-        var lastSavedFileMeta: JSObject? = null
+        private var lastSavedFileMeta: JSObject? = null
 
         @Volatile
-        var eventListener: EventListener? = null
+        private var eventListener: EventListener? = null
 
         @Volatile
-        var stopCompletionListener: StopCompletionListener? = null
+        private var stopCompletionListener: StopCompletionListener? = null
+
+        fun setEventListener(listener: EventListener?) {
+            synchronized(companionLock) {
+                eventListener = listener
+            }
+        }
+
+        fun setStopCompletionListener(listener: StopCompletionListener?) {
+            synchronized(companionLock) {
+                stopCompletionListener = listener
+            }
+        }
+
+        fun getStateSnapshot(): StateSnapshot {
+            synchronized(companionLock) {
+                return StateSnapshot(currentState, lastElapsedMs, lastRecordedBytes)
+            }
+        }
+
+        fun getLastSavedMetaIfMatches(id: String): JSObject? {
+            synchronized(companionLock) {
+                val meta = lastSavedFileMeta ?: return null
+                return if (meta.getString("id") == id) JSObject(meta.toString()) else null
+            }
+        }
+
+        private fun updateStateSnapshot(state: String, elapsedMs: Long, recordedBytes: Long) {
+            synchronized(companionLock) {
+                currentState = state
+                lastElapsedMs = elapsedMs
+                lastRecordedBytes = recordedBytes
+            }
+        }
+
+        private fun currentEventListener(): EventListener? {
+            synchronized(companionLock) {
+                return eventListener
+            }
+        }
+
+        private fun consumeStopCompletionListener(): StopCompletionListener? {
+            synchronized(companionLock) {
+                val listener = stopCompletionListener
+                stopCompletionListener = null
+                return listener
+            }
+        }
 
         /**
          * Safely removes abandoned `.part`/`.tmp` incomplete capture files without
@@ -145,10 +208,14 @@ class ScreenRecordForegroundService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var mediaRecorder: MediaRecorder? = null
     private var displayManager: DisplayManager? = null
+    @Volatile
     private var tempOutputFile: File? = null
     private var finalOutputFile: File? = null
+    @Volatile
     private var startedAtMs: Long = 0L
+    @Volatile
     private var pausedAtMs: Long = 0L
+    @Volatile
     private var accumulatedPausedMs: Long = 0L
     private var targetWidth: Int = 0
     private var targetHeight: Int = 0
@@ -158,24 +225,28 @@ class ScreenRecordForegroundService : Service() {
     private var lastRotation: Int = Surface.ROTATION_0
 
     private val handler = Handler(Looper.getMainLooper())
+    private var monitorThread: HandlerThread? = null
+    private var monitorHandler: Handler? = null
+
     private val tickRunnable = object : Runnable {
         override fun run() {
             if (currentState == "recording" || currentState == "paused") {
                 val bytes = safeFileLength(tempOutputFile)
                 val elapsed = computeElapsedMs()
-                lastElapsedMs = elapsed
-                lastRecordedBytes = bytes
-                eventListener?.onStateChanged(currentState, elapsed, bytes)
+                updateStateSnapshot(currentState, elapsed, bytes)
+                currentEventListener()?.onStateChanged(currentState, elapsed, bytes)
                 val dir = tempOutputFile?.parentFile
                 if (dir != null) {
                     val free = safeAvailableBytes(dir)
                     if (free != null && free < MIN_FREE_BYTES / 2) {
-                        eventListener?.onLowStorage(free)
-                        stopRecordingAndSelf("Low storage — recording finalized safely.")
+                        currentEventListener()?.onLowStorage(free)
+                        handler.post {
+                            stopRecordingAndSelf("Low storage — recording finalized safely.")
+                        }
                         return
                     }
                 }
-                handler.postDelayed(this, TICK_INTERVAL_MS)
+                monitorHandler?.postDelayed(this, TICK_INTERVAL_MS)
             }
         }
     }
@@ -205,9 +276,7 @@ class ScreenRecordForegroundService : Service() {
             ACTION_RESUME -> resumeCapture()
             ACTION_STOP -> {
                 if (currentState == "idle" && !isStarting.get() && !isStopping.get()) {
-                    val callback = stopCompletionListener
-                    stopCompletionListener = null
-                    callback?.onStopCompleted(null, null)
+                    consumeStopCompletionListener()?.onStopCompleted(null, null)
                     stopSelf()
                 } else {
                     stopRecordingAndSelf(null)
@@ -217,34 +286,100 @@ class ScreenRecordForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Preserve active user recording when app task is swiped away, but shut down cleanly if idle.
+        if (currentState == "idle" && !isStarting.get() && !isStopping.get()) {
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         if (currentState == "recording" || currentState == "paused") {
             stopRecordingAndSelf("Recording service was stopped by the system.")
         }
+        stopMonitorThread()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
+    private fun startMonitorThread() {
+        stopMonitorThread()
+        val thread = HandlerThread("AlkingRecorderMonitor").apply { start() }
+        monitorThread = thread
+        monitorHandler = Handler(thread.looper)
+    }
+
+    private fun stopMonitorThread() {
+        monitorHandler?.removeCallbacksAndMessages(null)
+        monitorHandler = null
+        monitorThread?.quitSafely()
+        monitorThread = null
+    }
+
+    private fun startForegroundWithCapabilities(
+        notification: Notification,
+        micRequestedAndPermitted: Boolean
+    ): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (micRequestedAndPermitted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return try {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    )
+                    true
+                } catch (_: SecurityException) {
+                    // Android 14+ may deny microphone foreground type if app was backgrounded before start.
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                    )
+                    false
+                }
+            }
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+            return micRequestedAndPermitted
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+            return micRequestedAndPermitted
+        }
+    }
+
     private fun startForegroundAndRecord(intent: Intent) {
         if (currentState != "idle" || isStopping.get() || !isStarting.compareAndSet(false, true)) {
-            eventListener?.onAudioWarning("A recording session is already active.")
+            currentEventListener()?.onAudioWarning("A recording session is already active.")
             return
         }
 
         try {
-            lastSavedFileMeta = null
-            lastElapsedMs = 0L
-            lastRecordedBytes = 0L
+            synchronized(companionLock) {
+                lastSavedFileMeta = null
+            }
+            updateStateSnapshot("idle", 0L, 0L)
+            val requestedMic = intent.getBooleanExtra(EXTRA_INCLUDE_MIC, false)
+            val hasRecordAudioPerm = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            includeMic = requestedMic && hasRecordAudioPerm
+            if (requestedMic && !hasRecordAudioPerm) {
+                currentEventListener()?.onAudioWarning("Microphone permission missing — continuing with video only.")
+            }
+
             ensureNotificationChannel()
             val notification = buildNotification("Recording screen…", isPaused = false)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+            val micFgsPermitted = startForegroundWithCapabilities(notification, includeMic)
+            if (includeMic && !micFgsPermitted) {
+                includeMic = false
+                currentEventListener()?.onAudioWarning("Microphone foreground capture blocked by system — continuing with video only.")
             }
 
             val recordingsDir = File(getExternalFilesDir(null), "AlkingRecordings").apply { mkdirs() }
@@ -252,8 +387,8 @@ class ScreenRecordForegroundService : Service() {
 
             val freeBytes = safeAvailableBytes(recordingsDir)
             if (freeBytes != null && freeBytes < MIN_FREE_BYTES) {
-                eventListener?.onLowStorage(freeBytes)
-                eventListener?.onInterrupted("Insufficient storage space to start screen recording.")
+                currentEventListener()?.onLowStorage(freeBytes)
+                currentEventListener()?.onInterrupted("Insufficient storage space to start screen recording.")
                 abortStartup()
                 return
             }
@@ -265,7 +400,7 @@ class ScreenRecordForegroundService : Service() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(EXTRA_RESULT_DATA)
             } ?: run {
-                eventListener?.onInterrupted("Missing MediaProjection consent data.")
+                currentEventListener()?.onInterrupted("Missing MediaProjection consent data.")
                 abortStartup()
                 return
             }
@@ -273,7 +408,7 @@ class ScreenRecordForegroundService : Service() {
             val projectionManager =
                 getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val projection = projectionManager.getMediaProjection(resultCode, resultData) ?: run {
-                eventListener?.onInterrupted("System denied MediaProjection session.")
+                currentEventListener()?.onInterrupted("System denied MediaProjection session.")
                 abortStartup()
                 return
             }
@@ -298,7 +433,6 @@ class ScreenRecordForegroundService : Service() {
             targetWidth = scaledW
             targetHeight = scaledH
             targetFps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 60)
-            includeMic = intent.getBooleanExtra(EXTRA_INCLUDE_MIC, false)
             val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "high"
             val bitrate = computeBitrate(resolution, targetFps, quality)
 
@@ -310,8 +444,8 @@ class ScreenRecordForegroundService : Service() {
 
             var started = tryPrepareAndStart(projection, tempFile, bitrate, useMicrophone = includeMic)
             if (!started && includeMic) {
-                // Preserve video recording if optional microphone capture fails (in-use, revoked, or unsupported).
-                eventListener?.onAudioWarning("Microphone unavailable — continuing with video only.")
+                // Preserve video recording if optional microphone capture fails (in-use, revoked, SecurityException, or unsupported).
+                currentEventListener()?.onAudioWarning("Microphone unavailable — continuing with video only.")
                 includeMic = false
                 try {
                     if (tempFile.exists()) tempFile.delete()
@@ -328,9 +462,10 @@ class ScreenRecordForegroundService : Service() {
             startedAtMs = System.currentTimeMillis()
             pausedAtMs = 0L
             accumulatedPausedMs = 0L
-            currentState = "recording"
-            eventListener?.onStateChanged("recording", 0L, 0L)
-            handler.postDelayed(tickRunnable, TICK_INTERVAL_MS)
+            updateStateSnapshot("recording", 0L, 0L)
+            currentEventListener()?.onStateChanged("recording", 0L, 0L)
+            startMonitorThread()
+            monitorHandler?.postDelayed(tickRunnable, TICK_INTERVAL_MS)
         } catch (ex: Exception) {
             stopRecordingAndSelf("Failed to start recording: ${ex.message ?: "unexpected error"}")
         } finally {
@@ -417,11 +552,10 @@ class ScreenRecordForegroundService : Service() {
 
     private fun abortStartup() {
         isStarting.set(false)
-        currentState = "idle"
-        lastElapsedMs = 0L
-        lastRecordedBytes = 0L
+        stopMonitorThread()
+        updateStateSnapshot("idle", 0L, 0L)
         try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
         }
         stopSelf()
@@ -432,15 +566,13 @@ class ScreenRecordForegroundService : Service() {
         try {
             mediaRecorder?.pause()
             pausedAtMs = System.currentTimeMillis()
-            currentState = "paused"
             val elapsed = computeElapsedMs()
             val bytes = safeFileLength(tempOutputFile)
-            lastElapsedMs = elapsed
-            lastRecordedBytes = bytes
+            updateStateSnapshot("paused", elapsed, bytes)
             updateNotification("Recording paused", isPaused = true)
-            eventListener?.onStateChanged("paused", elapsed, bytes)
+            currentEventListener()?.onStateChanged("paused", elapsed, bytes)
         } catch (_: Exception) {
-            eventListener?.onAudioWarning("Unable to pause recording on this device.")
+            currentEventListener()?.onAudioWarning("Unable to pause recording on this device.")
         }
     }
 
@@ -452,15 +584,13 @@ class ScreenRecordForegroundService : Service() {
                 accumulatedPausedMs += (System.currentTimeMillis() - pausedAtMs).coerceAtLeast(0L)
                 pausedAtMs = 0L
             }
-            currentState = "recording"
             val elapsed = computeElapsedMs()
             val bytes = safeFileLength(tempOutputFile)
-            lastElapsedMs = elapsed
-            lastRecordedBytes = bytes
+            updateStateSnapshot("recording", elapsed, bytes)
             updateNotification("Recording screen…", isPaused = false)
-            eventListener?.onStateChanged("recording", elapsed, bytes)
+            currentEventListener()?.onStateChanged("recording", elapsed, bytes)
         } catch (_: Exception) {
-            eventListener?.onAudioWarning("Unable to resume recording on this device.")
+            currentEventListener()?.onAudioWarning("Unable to resume recording on this device.")
         }
     }
 
@@ -469,7 +599,7 @@ class ScreenRecordForegroundService : Service() {
             return
         }
 
-        handler.removeCallbacks(tickRunnable)
+        stopMonitorThread()
         try {
             displayManager?.unregisterDisplayListener(displayListener)
         } catch (_: Exception) {
@@ -478,8 +608,9 @@ class ScreenRecordForegroundService : Service() {
         }
 
         val elapsed = computeElapsedMs()
-        currentState = "stopping"
-        eventListener?.onStateChanged("stopping", elapsed, safeFileLength(tempOutputFile))
+        val partialBytes = safeFileLength(tempOutputFile)
+        updateStateSnapshot("stopping", elapsed, partialBytes)
+        currentEventListener()?.onStateChanged("stopping", elapsed, partialBytes)
 
         var stopError: String? = null
         val recorder = mediaRecorder
@@ -526,7 +657,7 @@ class ScreenRecordForegroundService : Service() {
         }
 
         if (interruptionReason != null) {
-            eventListener?.onInterrupted(interruptionReason)
+            currentEventListener()?.onInterrupted(interruptionReason)
         }
 
         var finalizedMeta: JSObject? = null
@@ -587,11 +718,15 @@ class ScreenRecordForegroundService : Service() {
                             put("mimeType", "video/mp4")
                             put("hasMicrophone", includeMic)
                             put("hasInternalAudio", false)
+                            put("hasAudioTrack", includeMic)
+                            put("audioSource", if (includeMic) "microphone" else "none")
                             put("createdAt", targetFinalFile.lastModified())
                         }
                         finalizedMeta = meta
-                        lastSavedFileMeta = meta
-                        eventListener?.onRecordingComplete(meta)
+                        synchronized(companionLock) {
+                            lastSavedFileMeta = meta
+                        }
+                        currentEventListener()?.onRecordingComplete(meta)
                     } else {
                         stopError = "Unable to finalize recording file on storage."
                         try {
@@ -613,22 +748,19 @@ class ScreenRecordForegroundService : Service() {
             }
         }
 
-        val callback = stopCompletionListener
-        stopCompletionListener = null
-        currentState = "idle"
-        lastElapsedMs = 0L
-        lastRecordedBytes = 0L
+        val callback = consumeStopCompletionListener()
+        updateStateSnapshot("idle", 0L, 0L)
         startedAtMs = 0L
         pausedAtMs = 0L
         accumulatedPausedMs = 0L
         isStopping.set(false)
-        eventListener?.onStateChanged("idle", 0L, 0L)
+        currentEventListener()?.onStateChanged("idle", 0L, 0L)
         callback?.onStopCompleted(
             finalizedMeta,
             if (finalizedMeta == null) (stopError ?: interruptionReason) else null
         )
         try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
         }
         stopSelf()

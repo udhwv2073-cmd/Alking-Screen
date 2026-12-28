@@ -187,8 +187,12 @@ export function SettingsScreen({
 
         <ToggleRow
           label={t.settings.internalAudio}
-          description={t.settings.internalAudioDesc}
-          checked={settings.includeInternalAudio}
+          description={
+            capabilities.supportsInternalAudio
+              ? t.settings.internalAudioDesc
+              : `${t.settings.unavailable} — ${t.settings.internalAudioDesc}`
+          }
+          checked={capabilities.supportsInternalAudio && settings.includeInternalAudio}
           disabled={!capabilities.supportsInternalAudio}
           onToggle={() =>
             onUpdateSettings({

@@ -1,6 +1,7 @@
 import { DEFAULT_RECORDER_SETTINGS } from './config.ts';
 import type { NativeRecordingFile } from './nativeBridge.ts';
 import type {
+  AudioSourceKind,
   CountdownSeconds,
   RecorderEngineKind,
   RecordingFps,
@@ -112,6 +113,36 @@ export function normalizeNativeRecordingFile(
       ? file.mimeType.trim()
       : 'video/mp4';
 
+  const hasMicrophone = Boolean(file.hasMicrophone);
+  const hasInternalAudio = Boolean(file.hasInternalAudio);
+  const hasAudioTrack =
+    typeof file.hasAudioTrack === 'boolean'
+      ? file.hasAudioTrack || hasMicrophone || hasInternalAudio
+      : hasMicrophone || hasInternalAudio;
+
+  const validAudioSources = new Set<AudioSourceKind>([
+    'none',
+    'microphone',
+    'internal',
+    'both',
+    'unknown',
+  ]);
+  const derivedAudioSource: AudioSourceKind =
+    hasMicrophone && hasInternalAudio
+      ? 'both'
+      : hasInternalAudio
+        ? 'internal'
+        : hasMicrophone
+          ? 'microphone'
+          : hasAudioTrack
+            ? 'unknown'
+            : 'none';
+  const audioSource =
+    typeof file.audioSource === 'string' &&
+    validAudioSources.has(file.audioSource as AudioSourceKind)
+      ? (file.audioSource as AudioSourceKind)
+      : derivedAudioSource;
+
   return {
     id: file.id,
     title,
@@ -122,8 +153,10 @@ export function normalizeNativeRecordingFile(
     height,
     fps,
     mimeType,
-    hasMicrophone: Boolean(file.hasMicrophone),
-    hasInternalAudio: Boolean(file.hasInternalAudio),
+    hasMicrophone,
+    hasInternalAudio,
+    hasAudioTrack,
+    audioSource,
     orientation: height > width ? 'portrait' : 'landscape',
     engine,
     thumbnailDataUrl:
