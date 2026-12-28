@@ -1,0 +1,126 @@
+/**
+ * Contracts for the dedicated Alking Screen Recorder module.
+ * Kept strictly separate from src/camera/* so camera and screen capture
+ * engines evolve independently and map cleanly to native Android/iOS bridges.
+ */
+
+export type ScreenRecorderState =
+  | 'idle'
+  | 'countdown'
+  | 'requesting_consent'
+  | 'recording'
+  | 'paused'
+  | 'stopping'
+  | 'saving'
+  | 'error';
+
+export type VideoQualityPreset = 'standard' | 'high' | 'ultra';
+
+export type RecordingResolution = '720p' | '1080p' | '1440p' | 'auto';
+
+export type RecordingFps = 24 | 30 | 60;
+
+export type CountdownSeconds = 0 | 3 | 5 | 10;
+
+export interface ScreenRecorderSettings {
+  resolution: RecordingResolution;
+  fps: RecordingFps;
+  quality: VideoQualityPreset;
+  countdownSeconds: CountdownSeconds;
+  includeMicrophone: boolean;
+  includeInternalAudio: boolean;
+}
+
+export type RecorderEngineKind = 'web_display_media' | 'android_media_projection' | 'ios_replaykit';
+
+export type RecorderErrorCode =
+  | 'not_supported'
+  | 'insecure_context'
+  | 'consent_cancelled'
+  | 'permission_denied'
+  | 'mic_permission_denied'
+  | 'encoder_error'
+  | 'storage_quota_exceeded'
+  | 'low_storage'
+  | 'stop_in_progress'
+  | 'recording_finalize_failed'
+  | 'invalid_recording_id'
+  | 'delete_failed'
+  | 'share_failed'
+  | 'interrupted'
+  | 'unknown';
+
+export interface RecorderError {
+  code: RecorderErrorCode;
+  message: string;
+  rawName?: string;
+}
+
+export interface ScreenRecorderCapabilities {
+  engine: RecorderEngineKind;
+  nativeBridgeDetected: boolean;
+  platform: 'web' | 'android' | 'ios';
+  isMobileBrowser: boolean;
+  isSecureContext: boolean;
+  supportsScreenCapture: boolean;
+  supportsFullDeviceCapture: boolean;
+  supportsPauseResume: boolean;
+  supportsMicrophone: boolean;
+  supportsInternalAudio: boolean;
+  internalAudioCaveat: 'native_os_policy' | 'browser_tab_or_system' | 'unsupported';
+  supportsLocalStorage: boolean;
+  supportsWebShareFiles: boolean;
+  preferredMimeType: string | null;
+  estimatedFreeBytes: number | null;
+  estimatedTotalBytes: number | null;
+  lowStorageWarning: boolean;
+}
+
+export interface RecordingMetadata {
+  id: string;
+  title: string;
+  createdAt: number;
+  durationMs: number;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  fps: number;
+  mimeType: string;
+  hasMicrophone: boolean;
+  hasInternalAudio: boolean;
+  orientation: 'portrait' | 'landscape';
+  engine: RecorderEngineKind;
+  thumbnailDataUrl?: string;
+  nativeUri?: string;
+}
+
+export interface ActiveRecordingResult {
+  blob: Blob;
+  width: number;
+  height: number;
+  fps: number;
+  mimeType: string;
+  hasMicrophone: boolean;
+  hasInternalAudio: boolean;
+  durationMs: number;
+}
+
+export interface RecorderLifecycleEvent {
+  id: string;
+  timestamp: string;
+  type: 'state' | 'permission' | 'audio' | 'storage' | 'interruption' | 'error';
+  message: string;
+}
+
+export interface RecordingStartCallbacks {
+  onChunkSize: (totalBytes: number) => void;
+  onInterrupted: (reason: string) => void;
+  onMicWarning: (message: string) => void;
+  onAudioStatus: (hasMic: boolean, hasInternal: boolean) => void;
+  onStreamStarted: (info: {
+    stream: MediaStream;
+    width: number;
+    height: number;
+    fps: number;
+  }) => void;
+}

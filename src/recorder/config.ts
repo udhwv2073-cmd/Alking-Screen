@@ -1,0 +1,206 @@
+import type {
+  RecorderEngineKind,
+  RecordingFps,
+  RecordingResolution,
+  ScreenRecorderCapabilities,
+  ScreenRecorderSettings,
+  VideoQualityPreset,
+} from './types';
+
+export const DEFAULT_RECORDER_SETTINGS: ScreenRecorderSettings = {
+  resolution: '1080p',
+  fps: 30,
+  quality: 'high',
+  countdownSeconds: 3,
+  includeMicrophone: false,
+  includeInternalAudio: true,
+};
+
+export const LOW_STORAGE_THRESHOLD_BYTES = 150 * 1024 * 1024; // 150 MB
+
+const RESOLUTION_DIMENSIONS: Record<
+  Exclude<RecordingResolution, 'auto'>,
+  { width: number; height: number }
+> = {
+  '720p': { width: 1280, height: 720 },
+  '1080p': { width: 1920, height: 1080 },
+  '1440p': { width: 2560, height: 1440 },
+};
+
+const QUALITY_MULTIPLIER: Record<VideoQualityPreset, number> = {
+  standard: 0.65,
+  high: 1.0,
+  ultra: 1.55,
+};
+
+export function getResolutionTarget(
+  resolution: RecordingResolution,
+): { width?: number; height?: number } {
+  if (resolution === 'auto') return {};
+  return RESOLUTION_DIMENSIONS[resolution];
+}
+
+/**
+ * Calculates an appropriate target video bitrate (bits per second) based on
+ * resolution, FPS, and quality preset.
+ */
+export function computeVideoBitrate(
+  resolution: RecordingResolution,
+  fps: RecordingFps,
+  quality: VideoQualityPreset,
+): number {
+  const baseByRes: Record<RecordingResolution, number> = {
+    '720p': 4_000_000,
+    '1080p': 8_000_000,
+    '1440p': 14_000_000,
+    auto: 8_000_000,
+  };
+  const fpsFactor = fps === 60 ? 1.45 : fps === 24 ? 0.85 : 1.0;
+  return Math.round(baseByRes[resolution] * fpsFactor * QUALITY_MULTIPLIER[quality]);
+}
+
+const PREFERRED_MIME_TYPES = [
+  'video/webm;codecs=vp9,opus',
+  'video/webm;codecs=vp8,opus',
+  'video/webm;codecs=vp9',
+  'video/webm;codecs=vp8',
+  'video/webm',
+  'video/mp4;codecs=avc1,mp4a.40.2',
+  'video/mp4',
+] as const;
+
+export function selectSupportedMimeType(
+  isTypeSupported?: (mime: string) => boolean,
+): string | null {
+  const checker =
+    isTypeSupported ??
+    (typeof MediaRecorder !== 'undefined' &&
+    typeof MediaRecorder.isTypeSupported === 'function'
+      ? (mime: string) => MediaRecorder.isTypeSupported(mime)
+      : null);
+
+  if (!checker) return null;
+  for (const mime of PREFERRED_MIME_TYPES) {
+    if (checker(mime)) {
+      return mime;
+    }
+  }
+  return null;
+}
+
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  if (hours > 0) {
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  }
+  return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  const gb = mb / 1024;
+  return `${gb.toFixed(2)} GB`;
+}
+
+export function getFileExtensionForMime(mimeType: string): string {
+  if (mimeType.toLowerCase().includes('mp4')) return 'mp4';
+  return 'webm';
+}
+
+export function detectMobileBrowser(userAgent: string): boolean {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent);
+}
+
+export interface CapabilityProbeInput {
+  hasDisplayMedia: boolean;
+  hasMediaRecorder: boolean;
+  hasPauseResume: boolean;
+  hasGetUserMedia: boolean;
+  hasIndexedDB: boolean;
+  hasShareFiles: boolean;
+  isSecureContext: boolean;
+  userAgent: string;
+  preferredMimeType: string | null;
+  nativeBridge: {
+    detected: boolean;
+    platform: 'android' | 'ios' | 'web';
+    engine?: RecorderEngineKind;
+  };
+  storageEstimate?: { freeBytes: number | null; totalBytes: number | null };
+}
+
+/**
+ * Pure capability evaluator. Never claims unsupported features are available.
+ */
+export function buildRecorderCapabilities(
+  input: CapabilityProbeInput,
+): ScreenRecorderCapabilities {
+  const isMobileBrowser =
+    !input.nativeBridge.detected && detectMobileBrowser(input.userAgent);
+
+  if (input.nativeBridge.detected) {
+    const platform = input.nativeBridge.platform;
+    const engine: RecorderEngineKind =
+      input.nativeBridge.engine ??
+      (platform === 'android'
+        ? 'android_media_projection'
+        : 'ios_replaykit');
+    const freeBytes = input.storageEstimate?.freeBytes ?? null;
+    return {
+      engine,
+      nativeBridgeDetected: true,
+      platform,
+      isMobileBrowser: false,
+      isSecureContext: true,
+      supportsScreenCapture: true,
+      supportsFullDeviceCapture: true,
+      supportsPauseResume: platform === 'android',
+      supportsMicrophone: true,
+      supportsInternalAudio: true,
+      internalAudioCaveat: 'native_os_policy',
+      supportsLocalStorage: true,
+      supportsWebShareFiles: true,
+      preferredMimeType: 'video/mp4',
+      estimatedFreeBytes: freeBytes,
+      estimatedTotalBytes: input.storageEstimate?.totalBytes ?? null,
+      lowStorageWarning:
+        freeBytes !== null && freeBytes < LOW_STORAGE_THRESHOLD_BYTES,
+    };
+  }
+
+  const supportsScreenCapture =
+    input.isSecureContext && input.hasDisplayMedia && input.hasMediaRecorder;
+  const freeBytes = input.storageEstimate?.freeBytes ?? null;
+
+  return {
+    engine: 'web_display_media',
+    nativeBridgeDetected: false,
+    platform: 'web',
+    isMobileBrowser,
+    isSecureContext: input.isSecureContext,
+    supportsScreenCapture,
+    supportsFullDeviceCapture: false,
+    supportsPauseResume: supportsScreenCapture && input.hasPauseResume,
+    supportsMicrophone: input.isSecureContext && input.hasGetUserMedia,
+    supportsInternalAudio: supportsScreenCapture,
+    internalAudioCaveat: supportsScreenCapture
+      ? 'browser_tab_or_system'
+      : 'unsupported',
+    supportsLocalStorage: input.hasIndexedDB,
+    supportsWebShareFiles: input.hasShareFiles,
+    preferredMimeType: input.preferredMimeType,
+    estimatedFreeBytes: freeBytes,
+    estimatedTotalBytes: input.storageEstimate?.totalBytes ?? null,
+    lowStorageWarning:
+      freeBytes !== null && freeBytes < LOW_STORAGE_THRESHOLD_BYTES,
+  };
+}

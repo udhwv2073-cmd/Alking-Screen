@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copy to android/app/src/main/res/xml/file_paths.xml after running `npx cap add android`.
+  Restricts FileProvider sharing strictly to the app's dedicated AlkingRecordings directory.
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path
+        name="alking_recordings"
+        path="AlkingRecordings/" />
+</paths>

@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildRecorderCapabilities,
+  computeVideoBitrate,
+  formatBytes,
+  formatDuration,
+  getFileExtensionForMime,
+  selectSupportedMimeType,
+} from './config';
+
+test('computeVideoBitrate scales with resolution, fps, and quality preset', () => {
+  const std720 = computeVideoBitrate('720p', 30, 'standard');
+  const high1080 = computeVideoBitrate('1080p', 30, 'high');
+  const ultra1080_60 = computeVideoBitrate('1080p', 60, 'ultra');
+
+  assert.ok(std720 < high1080);
+  assert.ok(high1080 < ultra1080_60);
+  assert.equal(high1080, 8_000_000);
+});
+
+test('selectSupportedMimeType picks first supported codec and returns null if none', () => {
+  assert.equal(
+    selectSupportedMimeType((mime) => mime === 'video/webm;codecs=vp8,opus'),
+    'video/webm;codecs=vp8,opus',
+  );
+  assert.equal(selectSupportedMimeType(() => false), null);
+});
+
+test('formatDuration and formatBytes produce clean human-readable output', () => {
+  assert.equal(formatDuration(0), '00:00');
+  assert.equal(formatDuration(65_000), '01:05');
+  assert.equal(formatDuration(3_723_000), '01:02:03');
+
+  assert.equal(formatBytes(0), '0 KB');
+  assert.equal(formatBytes(512), '512 B');
+  assert.equal(formatBytes(1_536 * 1024), '1.5 MB');
+  assert.equal(formatBytes(2.5 * 1024 * 1024 * 1024), '2.50 GB');
+  assert.equal(getFileExtensionForMime('video/mp4;codecs=avc1'), 'mp4');
+  assert.equal(getFileExtensionForMime('video/webm;codecs=vp9,opus'), 'webm');
+});
+
+test('buildRecorderCapabilities honestly distinguishes web, mobile browser, Android, and iOS', () => {
+  const desktopWeb = buildRecorderCapabilities({
+    hasDisplayMedia: true,
+    hasMediaRecorder: true,
+    hasPauseResume: true,
+    hasGetUserMedia: true,
+    hasIndexedDB: true,
+    hasShareFiles: true,
+    isSecureContext: true,
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)',
+    preferredMimeType: 'video/webm',
+    nativeBridge: { detected: false, platform: 'web' },
+    storageEstimate: { freeBytes: 50 * 1024 * 1024, totalBytes: 500 * 1024 * 1024 },
+  });
+  assert.equal(desktopWeb.supportsScreenCapture, true);
+  assert.equal(desktopWeb.supportsFullDeviceCapture, false);
+  assert.equal(desktopWeb.isMobileBrowser, false);
+  assert.equal(desktopWeb.lowStorageWarning, true);
+
+  const iosSafari = buildRecorderCapabilities({
+    hasDisplayMedia: false,
+    hasMediaRecorder: true,
+    hasPauseResume: true,
+    hasGetUserMedia: true,
+    hasIndexedDB: true,
+    hasShareFiles: true,
+    isSecureContext: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)',
+    preferredMimeType: 'video/mp4',
+    nativeBridge: { detected: false, platform: 'web' },
+  });
+  assert.equal(iosSafari.supportsScreenCapture, false);
+  assert.equal(iosSafari.isMobileBrowser, true);
+
+  const androidNative = buildRecorderCapabilities({
+    hasDisplayMedia: false,
+    hasMediaRecorder: false,
+    hasPauseResume: false,
+    hasGetUserMedia: false,
+    hasIndexedDB: false,
+    hasShareFiles: false,
+    isSecureContext: true,
+    userAgent: 'Android',
+    preferredMimeType: null,
+    nativeBridge: { detected: true, platform: 'android' },
+  });
+  assert.equal(androidNative.engine, 'android_media_projection');
+  assert.equal(androidNative.supportsFullDeviceCapture, true);
+  assert.equal(androidNative.supportsPauseResume, true);
+
+  const iosNative = buildRecorderCapabilities({
+    hasDisplayMedia: false,
+    hasMediaRecorder: false,
+    hasPauseResume: false,
+    hasGetUserMedia: false,
+    hasIndexedDB: false,
+    hasShareFiles: false,
+    isSecureContext: true,
+    userAgent: 'iPhone',
+    preferredMimeType: null,
+    nativeBridge: { detected: true, platform: 'ios' },
+  });
+  assert.equal(iosNative.engine, 'ios_replaykit');
+  assert.equal(iosNative.supportsFullDeviceCapture, true);
+  assert.equal(iosNative.supportsPauseResume, false);
+});

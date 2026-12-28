@@ -1,0 +1,836 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  buildRecorderCapabilities,
+  DEFAULT_RECORDER_SETTINGS,
+  getFileExtensionForMime,
+  selectSupportedMimeType,
+} from './config';
+import {
+  detectNativeRecorderBridge,
+  type PluginListenerHandle,
+} from './nativeBridge';
+import {
+  deleteLocalRecording,
+  estimateLocalStorage,
+  getLocalRecordingBlob,
+  listLocalRecordings,
+  saveRecordingLocally,
+} from './recordingsStore';
+import {
+  computeElapsedDurationMs,
+  initialRecorderSnapshot,
+  mapRecorderError,
+  transitionRecorderState,
+  type RecorderStateSnapshot,
+  type RecorderTransitionEvent,
+} from './stateMachine';
+import { generateVideoThumbnail } from './thumbnail';
+import type {
+  RecorderLifecycleEvent,
+  RecordingMetadata,
+  ScreenRecorderCapabilities,
+  ScreenRecorderSettings,
+} from './types';
+import {
+  isValidRecordingMetadata,
+  normalizeNativeRecordingFile,
+  patchWebmDurationIfSafe,
+  sanitizeRecorderSettings,
+} from './validation';
+import { WebScreenRecorderEngine } from './webScreenRecorderEngine';
+
+const SETTINGS_STORAGE_KEY = 'alking_screen_recorder_settings';
+const MAX_EVENTS = 24;
+
+function nowTimeLabel(): string {
+  return new Date().toLocaleTimeString([], {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function makeEvent(
+  type: RecorderLifecycleEvent['type'],
+  message: string,
+): RecorderLifecycleEvent {
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: nowTimeLabel(),
+    type,
+    message,
+  };
+}
+
+function loadSettings(): ScreenRecorderSettings {
+  if (typeof window === 'undefined') return { ...DEFAULT_RECORDER_SETTINGS };
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_RECORDER_SETTINGS };
+    return sanitizeRecorderSettings(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_RECORDER_SETTINGS };
+  }
+}
+
+function buildInitialCapabilities(): ScreenRecorderCapabilities {
+  const nativeBridge = detectNativeRecorderBridge();
+  return buildRecorderCapabilities({
+    hasDisplayMedia:
+      typeof navigator !== 'undefined' &&
+      Boolean(navigator.mediaDevices?.getDisplayMedia),
+    hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+    hasPauseResume:
+      typeof MediaRecorder !== 'undefined' &&
+      typeof MediaRecorder.prototype.pause === 'function',
+    hasGetUserMedia:
+      typeof navigator !== 'undefined' &&
+      Boolean(navigator.mediaDevices?.getUserMedia),
+    hasIndexedDB: typeof indexedDB !== 'undefined',
+    hasShareFiles:
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function',
+    isSecureContext:
+      typeof window !== 'undefined' ? window.isSecureContext : true,
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    preferredMimeType: selectSupportedMimeType(),
+    nativeBridge,
+  });
+}
+
+export function useScreenRecorder() {
+  const engineRef = useRef<WebScreenRecorderEngine | null>(null);
+  if (!engineRef.current) {
+    engineRef.current = new WebScreenRecorderEngine();
+  }
+
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const snapshotRef = useRef<RecorderStateSnapshot>(initialRecorderSnapshot);
+  const countdownTimerRef = useRef<number | null>(null);
+  const elapsedTimerRef = useRef<number | null>(null);
+  const startInFlightRef = useRef(false);
+  const stopInFlightRef = useRef(false);
+
+  const [snapshot, setSnapshot] = useState<RecorderStateSnapshot>(
+    initialRecorderSnapshot,
+  );
+  const [settings, setSettings] = useState<ScreenRecorderSettings>(loadSettings);
+  const [capabilities, setCapabilities] = useState<ScreenRecorderCapabilities>(
+    buildInitialCapabilities,
+  );
+  const [countdownRemaining, setCountdownRemaining] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [recordings, setRecordings] = useState<RecordingMetadata[]>([]);
+  const [activeAudioStatus, setActiveAudioStatus] = useState<{
+    hasMic: boolean;
+    hasInternal: boolean;
+  }>({ hasMic: false, hasInternal: false });
+  const [events, setEvents] = useState<RecorderLifecycleEvent[]>(() => [
+    makeEvent('state', 'Screen recorder engine initialized'),
+  ]);
+
+  const appendEvent = useCallback(
+    (type: RecorderLifecycleEvent['type'], message: string) => {
+      setEvents((prev) => [makeEvent(type, message), ...prev].slice(0, MAX_EVENTS));
+    },
+    [],
+  );
+
+  const dispatch = useCallback((event: RecorderTransitionEvent) => {
+    const next = transitionRecorderState(snapshotRef.current, event);
+    snapshotRef.current = next;
+    setSnapshot(next);
+    return next;
+  }, []);
+
+  const clearCountdownTimer = useCallback(() => {
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+  }, []);
+
+  const clearElapsedTimer = useCallback(() => {
+    if (elapsedTimerRef.current !== null) {
+      window.clearInterval(elapsedTimerRef.current);
+      elapsedTimerRef.current = null;
+    }
+  }, []);
+
+  const clearTimers = useCallback(() => {
+    clearCountdownTimer();
+    clearElapsedTimer();
+  }, [clearCountdownTimer, clearElapsedTimer]);
+
+  const syncNativeState = useCallback(
+    (
+      nextState: string | undefined,
+      nextElapsedMs: number | undefined,
+      nextBytes: number | undefined,
+    ) => {
+      if (typeof nextElapsedMs === 'number' && Number.isFinite(nextElapsedMs)) {
+        setElapsedMs(Math.max(0, nextElapsedMs));
+      }
+      const currentState = snapshotRef.current.state;
+      if (nextState === 'recording') {
+        if (currentState === 'paused') {
+          dispatch({ type: 'RESUME', nowMs: Date.now() });
+        } else if (currentState !== 'recording') {
+          const offsetMs =
+            typeof nextElapsedMs === 'number' && Number.isFinite(nextElapsedMs)
+              ? Math.max(0, nextElapsedMs)
+              : 0;
+          dispatch({ type: 'START_RECORDING', nowMs: Date.now() - offsetMs });
+        }
+        if (typeof nextBytes === 'number' && Number.isFinite(nextBytes)) {
+          dispatch({ type: 'UPDATE_BYTES', bytes: nextBytes });
+        }
+      } else if (nextState === 'paused') {
+        if (currentState === 'recording') {
+          dispatch({ type: 'PAUSE', nowMs: Date.now() });
+        }
+        if (typeof nextBytes === 'number' && Number.isFinite(nextBytes)) {
+          dispatch({ type: 'UPDATE_BYTES', bytes: nextBytes });
+        }
+      } else if (nextState === 'stopping') {
+        dispatch({ type: 'BEGIN_STOP' });
+      } else if (nextState === 'idle') {
+        stopInFlightRef.current = false;
+        startInFlightRef.current = false;
+        if (currentState !== 'idle' && currentState !== 'error') {
+          dispatch({ type: 'COMPLETE' });
+          setActiveAudioStatus({ hasMic: false, hasInternal: false });
+        }
+      }
+    },
+    [dispatch],
+  );
+
+  const refreshRecordings = useCallback(async () => {
+    const bridge = detectNativeRecorderBridge();
+    if (bridge.detected && bridge.plugin && bridge.engine) {
+      try {
+        const res = await bridge.plugin.listRecordings();
+        const normalized = Array.isArray(res.files)
+          ? res.files
+              .map((file) => normalizeNativeRecordingFile(file, bridge.engine!))
+              .filter((item): item is RecordingMetadata => item !== null)
+          : [];
+        setRecordings(normalized);
+        return;
+      } catch (err) {
+        appendEvent(
+          'storage',
+          err instanceof Error ? err.message : 'Unable to read native recordings.',
+        );
+        return;
+      }
+    }
+
+    try {
+      const items = await listLocalRecordings();
+      setRecordings(items.filter(isValidRecordingMetadata));
+    } catch (err) {
+      appendEvent(
+        'storage',
+        err instanceof Error ? err.message : 'Unable to read local recordings.',
+      );
+    }
+  }, [appendEvent]);
+
+  const refreshStorageAndCapabilities = useCallback(async () => {
+    const nativeBridge = detectNativeRecorderBridge();
+    if (nativeBridge.detected && nativeBridge.plugin) {
+      try {
+        const nativeCaps = await nativeBridge.plugin.getCapabilities();
+        setCapabilities(
+          buildRecorderCapabilities({
+            hasDisplayMedia: false,
+            hasMediaRecorder: false,
+            hasPauseResume: nativeCaps.supportsPauseResume,
+            hasGetUserMedia: false,
+            hasIndexedDB: false,
+            hasShareFiles: true,
+            isSecureContext: true,
+            userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+            preferredMimeType: 'video/mp4',
+            nativeBridge,
+            storageEstimate: {
+              freeBytes: nativeCaps.availableStorageBytes,
+              totalBytes: null,
+            },
+          }),
+        );
+        // Re-sync live recording state after Activity recreation or app foregrounding.
+        if (nativeCaps.activeState) {
+          syncNativeState(
+            nativeCaps.activeState,
+            nativeCaps.elapsedMs,
+            nativeCaps.recordedBytes,
+          );
+        }
+        return;
+      } catch {
+        // Fall through to web probe if native call throws.
+      }
+    }
+
+    const storageEstimate = await estimateLocalStorage();
+    setCapabilities(
+      buildRecorderCapabilities({
+        hasDisplayMedia:
+          typeof navigator !== 'undefined' &&
+          Boolean(navigator.mediaDevices?.getDisplayMedia),
+        hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+        hasPauseResume:
+          typeof MediaRecorder !== 'undefined' &&
+          typeof MediaRecorder.prototype.pause === 'function',
+        hasGetUserMedia:
+          typeof navigator !== 'undefined' &&
+          Boolean(navigator.mediaDevices?.getUserMedia),
+        hasIndexedDB: typeof indexedDB !== 'undefined',
+        hasShareFiles:
+          typeof navigator !== 'undefined' &&
+          typeof navigator.share === 'function' &&
+          typeof navigator.canShare === 'function',
+        isSecureContext:
+          typeof window !== 'undefined' ? window.isSecureContext : true,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        preferredMimeType: selectSupportedMimeType(),
+        nativeBridge,
+        storageEstimate,
+      }),
+    );
+  }, [syncNativeState]);
+
+  // Wire real native Capacitor plugin events when hosted in Android/iOS shells.
+  useEffect(() => {
+    const bridge = detectNativeRecorderBridge();
+    const handles: PluginListenerHandle[] = [];
+    let disposed = false;
+
+    const addSafe = async (promise: Promise<PluginListenerHandle> | undefined) => {
+      if (!promise) return;
+      try {
+        const handle = await promise;
+        if (disposed) {
+          void handle.remove().catch(() => {});
+        } else {
+          handles.push(handle);
+        }
+      } catch {
+        // Ignore optional event registration errors on older plugin versions.
+      }
+    };
+
+    if (bridge.detected && bridge.plugin?.addListener) {
+      const plugin = bridge.plugin;
+      void addSafe(
+        plugin.addListener?.('stateChange', (payload) => {
+          if (disposed) return;
+          syncNativeState(
+            payload.state,
+            payload.elapsedMs,
+            payload.recordedBytes,
+          );
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('recordingComplete', (payload) => {
+          if (disposed) return;
+          const valid = normalizeNativeRecordingFile(payload.file, bridge.engine!);
+          if (valid) {
+            appendEvent(
+              'storage',
+              `Saved recording (${valid.width}×${valid.height})`,
+            );
+          }
+          void refreshRecordings();
+          void refreshStorageAndCapabilities();
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('interruption', (payload) => {
+          if (disposed) return;
+          appendEvent('interruption', payload.reason);
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('audioWarning', (payload) => {
+          if (disposed) return;
+          appendEvent('audio', payload.message);
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('lowStorage', () => {
+          if (disposed) return;
+          appendEvent('storage', 'Low storage warning from native recorder.');
+          void refreshStorageAndCapabilities();
+        }),
+      );
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshStorageAndCapabilities();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    void refreshRecordings();
+    void refreshStorageAndCapabilities();
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      handles.forEach((handle) => void handle.remove().catch(() => {}));
+      clearTimers();
+      engineRef.current?.cleanupStreams();
+    };
+  }, [
+    appendEvent,
+    clearTimers,
+    refreshRecordings,
+    refreshStorageAndCapabilities,
+    syncNativeState,
+  ]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // Ignore storage errors in private sandboxes.
+    }
+  }, [settings]);
+
+  const stopRecording = useCallback(async () => {
+    if (stopInFlightRef.current) return;
+
+    const currentState = snapshotRef.current.state;
+    const bridge = detectNativeRecorderBridge();
+    if (bridge.detected && bridge.plugin) {
+      if (currentState !== 'recording' && currentState !== 'paused') {
+        return;
+      }
+      stopInFlightRef.current = true;
+      dispatch({ type: 'BEGIN_STOP' });
+      try {
+        await bridge.plugin.stopRecording();
+        await refreshRecordings();
+        await refreshStorageAndCapabilities();
+      } catch (err) {
+        const mapped = mapRecorderError(err);
+        if (mapped.code === 'stop_in_progress') {
+          appendEvent('state', mapped.message);
+        } else {
+          dispatch({ type: 'FAIL', error: mapped });
+          appendEvent('error', mapped.message);
+        }
+      } finally {
+        stopInFlightRef.current = false;
+      }
+      return;
+    }
+
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (currentState !== 'recording' && currentState !== 'paused') {
+      return;
+    }
+
+    stopInFlightRef.current = true;
+    clearElapsedTimer();
+    dispatch({ type: 'BEGIN_STOP' });
+    appendEvent('state', 'Stopping screen recording');
+
+    try {
+      const result = await engine.stop();
+      if (previewVideoRef.current) {
+        previewVideoRef.current.srcObject = null;
+      }
+
+      if (!result.blob || result.blob.size <= 0) {
+        throw {
+          code: 'recording_finalize_failed',
+          message: 'No video data was captured before stopping.',
+        };
+      }
+
+      dispatch({ type: 'BEGIN_SAVE' });
+      const finalizedBlob = await patchWebmDurationIfSafe(
+        result.blob,
+        result.durationMs,
+      );
+      const thumbnailDataUrl = await generateVideoThumbnail(finalizedBlob);
+      const createdAt = Date.now();
+      const id = `rec-${createdAt}-${Math.random().toString(36).slice(2, 7)}`;
+      const dateStr = new Date(createdAt).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const metadata: RecordingMetadata = {
+        id,
+        title: `Screen Recording · ${dateStr}`,
+        createdAt,
+        durationMs: Math.max(0, Math.round(result.durationMs)),
+        sizeBytes: finalizedBlob.size,
+        width: result.width,
+        height: result.height,
+        fps: result.fps,
+        mimeType: finalizedBlob.type || result.mimeType,
+        hasMicrophone: result.hasMicrophone,
+        hasInternalAudio: result.hasInternalAudio,
+        orientation: result.height > result.width ? 'portrait' : 'landscape',
+        engine: capabilities.engine,
+        thumbnailDataUrl,
+      };
+
+      await saveRecordingLocally(metadata, finalizedBlob);
+      await refreshRecordings();
+      await refreshStorageAndCapabilities();
+      setElapsedMs(0);
+      setActiveAudioStatus({ hasMic: false, hasInternal: false });
+      dispatch({ type: 'COMPLETE' });
+      appendEvent(
+        'storage',
+        `Saved recording locally (${metadata.width}×${metadata.height})`,
+      );
+    } catch (err) {
+      if (previewVideoRef.current) {
+        previewVideoRef.current.srcObject = null;
+      }
+      const mapped = mapRecorderError(err);
+      dispatch({ type: 'FAIL', error: mapped });
+      appendEvent('error', `${mapped.code}: ${mapped.message}`);
+    } finally {
+      stopInFlightRef.current = false;
+    }
+  }, [
+    appendEvent,
+    capabilities.engine,
+    clearElapsedTimer,
+    dispatch,
+    refreshRecordings,
+    refreshStorageAndCapabilities,
+  ]);
+
+  const launchCapture = useCallback(async () => {
+    if (startInFlightRef.current) return;
+    const currentState = snapshotRef.current.state;
+    if (
+      currentState === 'requesting_consent' ||
+      currentState === 'recording' ||
+      currentState === 'paused' ||
+      currentState === 'stopping' ||
+      currentState === 'saving'
+    ) {
+      return;
+    }
+
+    startInFlightRef.current = true;
+    const bridge = detectNativeRecorderBridge();
+    if (bridge.detected && bridge.plugin) {
+      dispatch({ type: 'REQUEST_CONSENT' });
+      appendEvent('permission', 'Requesting native system recording consent');
+      try {
+        let effectiveSettings = settings;
+        if (settings.includeMicrophone) {
+          const perm = await bridge.plugin.requestMicrophonePermission();
+          if (!perm.granted) {
+            appendEvent(
+              'audio',
+              'Microphone permission denied; continuing with video only.',
+            );
+            effectiveSettings = { ...settings, includeMicrophone: false };
+          }
+        }
+        await bridge.plugin.startRecording(effectiveSettings);
+      } catch (err) {
+        const mapped = mapRecorderError(err);
+        dispatch({ type: 'FAIL', error: mapped });
+        appendEvent('error', mapped.message);
+      } finally {
+        startInFlightRef.current = false;
+      }
+      return;
+    }
+
+    const engine = engineRef.current;
+    if (!engine) {
+      startInFlightRef.current = false;
+      return;
+    }
+
+    dispatch({ type: 'REQUEST_CONSENT' });
+    appendEvent('permission', 'Requesting screen capture consent');
+
+    try {
+      await engine.start(settings, {
+        onChunkSize: (totalBytes) => {
+          dispatch({ type: 'UPDATE_BYTES', bytes: totalBytes });
+        },
+        onInterrupted: (reason) => {
+          clearElapsedTimer();
+          appendEvent('interruption', reason);
+          void stopRecording();
+        },
+        onMicWarning: (msg) => {
+          appendEvent('audio', msg);
+        },
+        onAudioStatus: (hasMic, hasInternal) => {
+          setActiveAudioStatus({ hasMic, hasInternal });
+          appendEvent(
+            'audio',
+            `Audio tracks — internal: ${hasInternal ? 'on' : 'off'}, mic: ${hasMic ? 'on' : 'off'}`,
+          );
+        },
+        onStreamStarted: ({ stream, width, height, fps }) => {
+          if (previewVideoRef.current) {
+            previewVideoRef.current.srcObject = stream;
+            void previewVideoRef.current.play().catch(() => {});
+          }
+          const startNow = Date.now();
+          dispatch({ type: 'START_RECORDING', nowMs: startNow });
+          setElapsedMs(0);
+          appendEvent(
+            'state',
+            `Recording started (${width}×${height} · ${fps} fps)`,
+          );
+          clearElapsedTimer();
+          elapsedTimerRef.current = window.setInterval(() => {
+            setElapsedMs(computeElapsedDurationMs(snapshotRef.current, Date.now()));
+          }, 250);
+        },
+      });
+    } catch (err) {
+      clearElapsedTimer();
+      const mapped = mapRecorderError(err);
+      dispatch({ type: 'FAIL', error: mapped });
+      appendEvent('error', `${mapped.code}: ${mapped.message}`);
+    } finally {
+      startInFlightRef.current = false;
+    }
+  }, [appendEvent, clearElapsedTimer, dispatch, settings, stopRecording]);
+
+  const startRecordingFlow = useCallback(() => {
+    const currentState = snapshotRef.current.state;
+    if (
+      startInFlightRef.current ||
+      stopInFlightRef.current ||
+      currentState === 'countdown' ||
+      currentState === 'requesting_consent' ||
+      currentState === 'recording' ||
+      currentState === 'paused' ||
+      currentState === 'stopping' ||
+      currentState === 'saving'
+    ) {
+      return;
+    }
+
+    if (!capabilities.supportsScreenCapture) {
+      dispatch({
+        type: 'FAIL',
+        error: {
+          code: capabilities.isSecureContext ? 'not_supported' : 'insecure_context',
+          message:
+            'Full-device screen capture requires the native Android (MediaProjection) or iOS (ReplayKit) Capacitor build.',
+        },
+      });
+      return;
+    }
+
+    clearCountdownTimer();
+    if (settings.countdownSeconds <= 0) {
+      void launchCapture();
+      return;
+    }
+
+    let remaining = settings.countdownSeconds;
+    setCountdownRemaining(remaining);
+    dispatch({ type: 'START_COUNTDOWN' });
+    countdownTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearCountdownTimer();
+        setCountdownRemaining(0);
+        void launchCapture();
+      } else {
+        setCountdownRemaining(remaining);
+      }
+    }, 1000);
+  }, [
+    capabilities.isSecureContext,
+    capabilities.supportsScreenCapture,
+    clearCountdownTimer,
+    dispatch,
+    launchCapture,
+    settings.countdownSeconds,
+  ]);
+
+  const cancelCountdown = useCallback(() => {
+    clearCountdownTimer();
+    setCountdownRemaining(0);
+    dispatch({ type: 'CANCEL_COUNTDOWN' });
+    appendEvent('state', 'Countdown cancelled');
+  }, [appendEvent, clearCountdownTimer, dispatch]);
+
+  const pauseRecording = useCallback(() => {
+    if (snapshotRef.current.state !== 'recording') return;
+    const bridge = detectNativeRecorderBridge();
+    if (bridge.detected && bridge.plugin) {
+      void bridge.plugin.pauseRecording().catch((err) => {
+        const mapped = mapRecorderError(err);
+        appendEvent('error', mapped.message);
+      });
+      return;
+    }
+    if (engineRef.current?.pause()) {
+      dispatch({ type: 'PAUSE', nowMs: Date.now() });
+      appendEvent('state', 'Recording paused');
+    }
+  }, [appendEvent, dispatch]);
+
+  const resumeRecording = useCallback(() => {
+    if (snapshotRef.current.state !== 'paused') return;
+    const bridge = detectNativeRecorderBridge();
+    if (bridge.detected && bridge.plugin) {
+      void bridge.plugin.resumeRecording().catch((err) => {
+        const mapped = mapRecorderError(err);
+        appendEvent('error', mapped.message);
+      });
+      return;
+    }
+    if (engineRef.current?.resume()) {
+      dispatch({ type: 'RESUME', nowMs: Date.now() });
+      appendEvent('state', 'Recording resumed');
+    }
+  }, [appendEvent, dispatch]);
+
+  const updateSettings = useCallback((patch: Partial<ScreenRecorderSettings>) => {
+    setSettings((prev) => sanitizeRecorderSettings({ ...prev, ...patch }));
+  }, []);
+
+  const loadRecordingObjectUrl = useCallback(
+    async (recording: RecordingMetadata): Promise<string | null> => {
+      if (recording.nativeUri) return recording.nativeUri;
+      const blob = await getLocalRecordingBlob(recording.id);
+      if (!blob) return null;
+      return URL.createObjectURL(blob);
+    },
+    [],
+  );
+
+  const downloadRecording = useCallback(async (meta: RecordingMetadata) => {
+    if (meta.nativeUri) return false;
+    const blob = await getLocalRecordingBlob(meta.id);
+    if (!blob) return false;
+    const ext = getFileExtensionForMime(meta.mimeType);
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `alking-screen-${meta.createdAt}.${ext}`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  }, []);
+
+  const shareRecording = useCallback(
+    async (meta: RecordingMetadata): Promise<'shared' | 'downloaded' | 'failed'> => {
+      const bridge = detectNativeRecorderBridge();
+      if (bridge.detected && bridge.plugin) {
+        try {
+          const res = await bridge.plugin.shareRecording({ id: meta.id });
+          return res.shared ? 'shared' : 'failed';
+        } catch (err) {
+          appendEvent('error', mapRecorderError(err).message);
+          return 'failed';
+        }
+      }
+
+      const blob = await getLocalRecordingBlob(meta.id);
+      if (!blob) return 'failed';
+      const ext = getFileExtensionForMime(meta.mimeType);
+      const file = new File([blob], `alking-screen-${meta.createdAt}.${ext}`, {
+        type: meta.mimeType,
+      });
+
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] })
+      ) {
+        try {
+          await navigator.share({ title: meta.title, files: [file] });
+          return 'shared';
+        } catch {
+          return 'failed';
+        }
+      }
+
+      const downloaded = await downloadRecording(meta);
+      return downloaded ? 'downloaded' : 'failed';
+    },
+    [appendEvent, downloadRecording],
+  );
+
+  const deleteRecording = useCallback(
+    async (id: string) => {
+      const bridge = detectNativeRecorderBridge();
+      if (bridge.detected && bridge.plugin) {
+        try {
+          await bridge.plugin.deleteRecording({ id });
+          await refreshRecordings();
+          await refreshStorageAndCapabilities();
+          appendEvent('storage', 'Deleted recording');
+        } catch (err) {
+          const mapped = mapRecorderError(err);
+          appendEvent('error', mapped.message);
+        }
+        return;
+      }
+
+      try {
+        await deleteLocalRecording(id);
+        await refreshRecordings();
+        await refreshStorageAndCapabilities();
+        appendEvent('storage', 'Deleted recording from local storage');
+      } catch (err) {
+        const mapped = mapRecorderError(err);
+        appendEvent('error', mapped.message);
+      }
+    },
+    [appendEvent, refreshRecordings, refreshStorageAndCapabilities],
+  );
+
+  return {
+    previewVideoRef,
+    state: snapshot.state,
+    error: snapshot.error,
+    recordedBytes: snapshot.recordedBytes,
+    elapsedMs,
+    countdownRemaining,
+    settings,
+    capabilities,
+    recordings,
+    activeAudioStatus,
+    events,
+    startRecordingFlow,
+    cancelCountdown,
+    pauseRecording,
+    resumeRecording,
+    stopRecording,
+    updateSettings,
+    loadRecordingObjectUrl,
+    downloadRecording,
+    shareRecording,
+    deleteRecording,
+    refreshStorageAndCapabilities,
+  };
+}

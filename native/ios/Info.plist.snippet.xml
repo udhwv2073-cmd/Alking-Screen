@@ -1,0 +1,10 @@
+<!--
+  Merge these privacy descriptions into ios/App/App/Info.plist
+  after running `npx cap add ios`, and enable App Group
+  "group.com.alking.cameraai.recorder" on both the App target and the
+  BroadcastUploadExtension target.
+-->
+<key>NSMicrophoneUsageDescription</key>
+<string>Alking Camera AI needs microphone access only when you enable voice commentary during screen recording.</string>
+<key>NSPhotoLibraryAddUsageDescription</key>
+<string>Allow Alking Camera AI to save screen recordings when you choose to export them to Photos.</string>
