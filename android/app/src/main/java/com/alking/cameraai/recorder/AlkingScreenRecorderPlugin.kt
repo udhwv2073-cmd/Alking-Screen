@@ -122,7 +122,8 @@ internal object RecordingPathValidator {
     name = "AlkingScreenRecorder",
     permissions = [
         Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
-        Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")
+        Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+        Permission(strings = [Manifest.permission.WRITE_EXTERNAL_STORAGE], alias = "storage")
     ]
 )
 class AlkingScreenRecorderPlugin : Plugin() {
@@ -131,6 +132,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
         private const val STOP_TIMEOUT_MS = 8_000L
         private const val MAX_THUMBNAIL_LIST_COUNT = 24
         private const val MAX_THUMBNAIL_BASE64_CHARS = 48_000
+        private const val MAX_TITLE_CHARS = 80
+        private const val MIN_TRIM_MS = 500L
     }
 
     private val startLock = Any()
@@ -149,6 +152,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
                     put("state", state)
                     put("elapsedMs", elapsedMs)
                     put("recordedBytes", recordedBytes)
+                    put("hasMicrophone", ScreenRecordForegroundService.currentHasMicrophone)
+                    put("hasInternalAudio", ScreenRecordForegroundService.currentHasInternalAudio)
                 }
                 mainHandler.post { notifyListeners("stateChange", payload) }
             }
@@ -179,6 +184,11 @@ class AlkingScreenRecorderPlugin : Plugin() {
                 mainHandler.post {
                     notifyListeners("lowStorage", JSObject().put("availableBytes", availableBytes))
                 }
+            }
+
+            override fun onGallerySaved(id: String, saved: Boolean, appCopyDeleted: Boolean) {
+                val payload = JSObject().put("id", id).put("saved", saved).put("appCopyDeleted", appCopyDeleted)
+                mainHandler.post { notifyListeners("gallerySaved", payload) }
             }
 
             override fun onAudioWarning(message: String) {
@@ -217,12 +227,13 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("platform", "android")
             put("engine", "android_media_projection")
             put("supportsPauseResume", Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
-            // Internal playback capture (AudioPlaybackCaptureConfiguration + muxer) is not implemented yet.
-            put("supportsInternalAudio", false)
+            put("supportsInternalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("availableStorageBytes", availableBytes)
             put("activeState", snapshot.state)
             put("elapsedMs", snapshot.elapsedMs)
             put("recordedBytes", snapshot.recordedBytes)
+            put("hasMicrophone", ScreenRecordForegroundService.currentHasMicrophone)
+            put("hasInternalAudio", ScreenRecordForegroundService.currentHasInternalAudio)
         }
         call.resolve(result)
     }
@@ -271,7 +282,98 @@ class AlkingScreenRecorderPlugin : Plugin() {
             return
         }
 
+        // Before Android 10 the gallery copy needs storage access; ask once, then record either way.
+        if (call.getBoolean("saveToGallery", true) == true &&
+            !RecordingGallery.hasPermission(context) &&
+            getPermissionState("storage") == PermissionState.PROMPT
+        ) {
+            requestPermissionForAlias("storage", call, "startStoragePermissionCallback")
+            return
+        }
+
         launchSystemCaptureConsent(call)
+    }
+
+    @PermissionCallback
+    private fun startStoragePermissionCallback(call: PluginCall) {
+        launchSystemCaptureConsent(call)
+    }
+
+    /** Mirrors UI settings natively so the Quick Settings tile can use them without the WebView. */
+    @PluginMethod
+    fun saveSettings(call: PluginCall) {
+        RecorderStore.saveSettings(context, call.data)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun saveToGallery(call: PluginCall) {
+        if (!RecordingGallery.hasPermission(context)) {
+            requestPermissionForAlias("storage", call, "galleryPermissionCallback")
+            return
+        }
+        copyToGallery(call)
+    }
+
+    @PermissionCallback
+    private fun galleryPermissionCallback(call: PluginCall) {
+        copyToGallery(call)
+    }
+
+    private fun copyToGallery(call: PluginCall) = withRecordingFile(call) { file ->
+        val saved = RecordingGallery.save(context, file)
+        mainHandler.post { call.resolve(JSObject().put("saved", saved)) }
+    }
+
+    @PluginMethod
+    fun renameRecording(call: PluginCall) = withRecordingFile(call) { file ->
+        val title = call.getString("title").orEmpty().trim().take(MAX_TITLE_CHARS)
+        if (title.isEmpty()) {
+            call.reject("A title is required.", "invalid_title")
+        } else {
+            RecorderStore.update(context, file.nameWithoutExtension, "title", title)
+            call.resolve(JSObject().put("title", title))
+        }
+    }
+
+    /** Writes the selected range as a new recording; the original is never modified. */
+    @PluginMethod
+    fun trimRecording(call: PluginCall) = withRecordingFile(call) { source ->
+        val startMs = call.data.optLong("startMs", -1L)
+        val endMs = call.data.optLong("endMs", -1L)
+        if (startMs < 0L || endMs - startMs < MIN_TRIM_MS) {
+            call.reject("The selected range is too short.", "trim_failed")
+            return@withRecordingFile
+        }
+        // The cache directory is on the same volume and is not swept by the .part cleanup.
+        val temp = File(context.externalCacheDir, "trim_${System.currentTimeMillis()}.mp4")
+        try {
+            val free = StatFs(source.parent).availableBytes
+            check(free > source.length()) { "Not enough storage" }
+            RecordingTrimmer.trim(source, temp, startMs * 1000L, endMs * 1000L)
+            val target = File(source.parentFile, "alking_screen_${System.currentTimeMillis()}.mp4")
+            check(temp.renameTo(target))
+            val sourceEntry = RecorderStore.entry(context, source.nameWithoutExtension)
+            val id = target.nameWithoutExtension
+            RecorderStore.update(context, id, "audio", sourceEntry.optString("audio"))
+            RecorderStore.update(context, id, "title", "${RecorderStore.titleOf(context, source).take(MAX_TITLE_CHARS - 4)} ✂")
+            val meta = inspectVideoFile(target)
+            mainHandler.post { call.resolve(JSObject().put("file", meta)) }
+        } catch (_: Exception) {
+            temp.delete()
+            call.reject("Unable to trim this recording.", "trim_failed")
+        }
+    }
+
+    private fun withRecordingFile(call: PluginCall, action: (File) -> Unit) {
+        val file = resolveRecordingFile(call.getString("id"))
+        if (file == null || !file.isFile) {
+            call.reject("Invalid recording identifier.", "invalid_recording_id")
+            return
+        }
+        if (!runOnIoExecutor { action(file) }) {
+            call.reject("Recorder plugin is shutting down.", "storage_error")
+        }
     }
 
     @PermissionCallback
@@ -307,21 +409,15 @@ class AlkingScreenRecorderPlugin : Plugin() {
             call ?: pending
         } ?: return
 
-        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+        val resultData = result.data
+        if (result.resultCode != Activity.RESULT_OK || resultData == null) {
             activeCall.reject("User cancelled screen capture consent.", "consent_cancelled")
             return
         }
 
-        val serviceIntent = Intent(context, ScreenRecordForegroundService::class.java).apply {
-            action = ScreenRecordForegroundService.ACTION_START
-            putExtra(ScreenRecordForegroundService.EXTRA_RESULT_CODE, result.resultCode)
-            putExtra(ScreenRecordForegroundService.EXTRA_RESULT_DATA, result.data)
-            putExtra(ScreenRecordForegroundService.EXTRA_RESOLUTION, activeCall.getString("resolution", "1080p"))
-            putExtra(ScreenRecordForegroundService.EXTRA_FPS, activeCall.getInt("fps", 30))
-            putExtra(ScreenRecordForegroundService.EXTRA_QUALITY, activeCall.getString("quality", "high"))
-            putExtra(ScreenRecordForegroundService.EXTRA_INCLUDE_MIC, activeCall.getBoolean("includeMicrophone", false))
-            putExtra(ScreenRecordForegroundService.EXTRA_INCLUDE_INTERNAL, activeCall.getBoolean("includeInternalAudio", true))
-        }
+        val serviceIntent = ScreenRecordForegroundService.buildStartIntent(
+            context, result.resultCode, resultData, activeCall.data
+        )
 
         try {
             ContextCompat.startForegroundService(context, serviceIntent)
@@ -476,6 +572,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
 
         return try {
             val deleted = target.exists() && target.isFile && target.delete()
+            if (deleted) RecorderStore.remove(context, target.nameWithoutExtension)
             call.resolve(JSObject().put("deleted", deleted))
         } catch (_: Exception) {
             call.reject("Unable to delete the recording file.", "delete_failed")
@@ -532,11 +629,12 @@ class AlkingScreenRecorderPlugin : Plugin() {
 
     private fun inspectVideoFile(file: File, includeThumbnail: Boolean = true): JSObject {
         val fileId = file.nameWithoutExtension
-        val knownLast = ScreenRecordForegroundService.getLastSavedMetaIfMatches(fileId)
+        val audioSource = RecorderStore.entry(context, fileId).optString("audio")
         val obj = JSObject().apply {
             put("id", fileId)
             put("uri", file.toURI().toString())
-            put("title", fileId)
+            put("title", RecorderStore.titleOf(context, file))
+            put("savedToGallery", RecordingGallery.isSaved(context, fileId))
             put("sizeBytes", file.length())
             put("mimeType", "video/mp4")
             put("createdAt", file.lastModified())
@@ -544,10 +642,10 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("width", 0)
             put("height", 0)
             put("fps", 30)
-            put("hasMicrophone", knownLast?.optBoolean("hasMicrophone", false) ?: false)
-            put("hasInternalAudio", false)
+            put("hasMicrophone", audioSource == "microphone" || audioSource == "both")
+            put("hasInternalAudio", audioSource == "internal" || audioSource == "both")
             put("hasAudioTrack", false)
-            put("audioSource", "none")
+            put("audioSource", audioSource.ifEmpty { "none" })
         }
 
         val retriever = MediaMetadataRetriever()
@@ -561,15 +659,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
             obj.put("width", width)
             obj.put("height", height)
             obj.put("hasAudioTrack", hasAudio)
-            // Never infer internal audio solely from METADATA_KEY_HAS_AUDIO.
-            obj.put("hasInternalAudio", false)
-            if (knownLast != null) {
-                val micVerified = knownLast.optBoolean("hasMicrophone", false)
-                obj.put("hasMicrophone", micVerified)
-                obj.put("audioSource", if (micVerified) "microphone" else if (hasAudio) "unknown" else "none")
-            } else {
-                obj.put("audioSource", if (hasAudio) "unknown" else "none")
-            }
+            // Recordings made before the source was stored can only say that audio exists.
+            if (audioSource.isEmpty()) obj.put("audioSource", if (hasAudio) "unknown" else "none")
             if (includeThumbnail) {
                 extractThumbnailDataUrl(retriever)?.let { obj.put("thumbnailDataUrl", it) }
             }

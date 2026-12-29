@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Download, Share2, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Download, Images, Pencil, Scissors, Share2, Trash2, X } from 'lucide-react';
 import { formatBytes, formatDuration, formatRecordingDate } from '../recorder/config';
 import type { RecordingMetadata } from '../recorder/types';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
@@ -13,7 +13,13 @@ interface RecordingsPlaybackModalProps {
   onShare: (meta: RecordingMetadata) => void;
   onDownload: (meta: RecordingMetadata) => void;
   onDelete: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  /** Undefined where the platform cannot trim or has no gallery. */
+  onTrim?: (id: string, startMs: number, endMs: number) => Promise<void>;
+  onSaveToGallery?: (id: string) => void;
 }
+
+const MIN_TRIM_MS = 500;
 
 export function RecordingsPlaybackModal({
   recording,
@@ -24,7 +30,14 @@ export function RecordingsPlaybackModal({
   onShare,
   onDownload,
   onDelete,
+  onRename,
+  onTrim,
+  onSaveToGallery,
 }: RecordingsPlaybackModalProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [draftTitle, setDraftTitle] = useState<string | null>(null);
+  const [trimRange, setTrimRange] = useState<{ startMs: number; endMs: number } | null>(null);
+  const [isTrimming, setIsTrimming] = useState(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [loadAttempted, setLoadAttempted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -32,6 +45,8 @@ export function RecordingsPlaybackModal({
   useEffect(() => {
     setConfirmDelete(false);
     setLoadAttempted(false);
+    setDraftTitle(null);
+    setTrimRange(null);
     if (!recording) {
       setObjectUrl(null);
       return;
@@ -59,7 +74,8 @@ export function RecordingsPlaybackModal({
         URL.revokeObjectURL(createdBlobUrl);
       }
     };
-  }, [onLoadUrl, recording]);
+    // Keyed by id so a rename or gallery refresh does not restart playback.
+  }, [onLoadUrl, recording?.id]);
 
   useEffect(() => {
     if (!recording) return;
@@ -83,6 +99,31 @@ export function RecordingsPlaybackModal({
             ? t.home.audioRecorded
             : t.home.audioNone;
 
+  const saveTitle = () => {
+    if (draftTitle?.trim() && draftTitle.trim() !== recording.title) {
+      onRename(recording.id, draftTitle);
+    }
+    setDraftTitle(null);
+  };
+
+  const updateTrim = (next: { startMs: number; endMs: number }, seekMs: number) => {
+    setTrimRange(next);
+    if (videoRef.current) {
+      videoRef.current.pause();
+      videoRef.current.currentTime = seekMs / 1000;
+    }
+  };
+
+  const submitTrim = async () => {
+    if (!trimRange || !onTrim) return;
+    setIsTrimming(true);
+    await onTrim(recording.id, trimRange.startMs, trimRange.endMs);
+    setIsTrimming(false);
+  };
+
+  const secondaryButton =
+    'inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/10 bg-[#151821] px-4 text-xs font-medium text-[#F4F5F7] hover:bg-white/12 disabled:opacity-50';
+
   const dateLabel = formatRecordingDate(recording.createdAt, locale);
 
   return (
@@ -100,8 +141,43 @@ export function RecordingsPlaybackModal({
 
       <div className="animate-subtle-in relative z-10 flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0E1016] text-[#F4F5F7]">
         <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-3.5">
-          <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold">{recording.title}</h2>
+          <div className="min-w-0 flex-1">
+            {draftTitle === null ? (
+              <button
+                type="button"
+                onClick={() => setDraftTitle(recording.title)}
+                aria-label={`${t.actions.rename} ${recording.title}`}
+                className="flex min-h-[32px] max-w-full items-center gap-2 text-start"
+              >
+                <h2 className="truncate text-sm font-semibold">{recording.title}</h2>
+                <Pencil className="h-3.5 w-3.5 shrink-0 text-[#98A0AD]" strokeWidth={1.85} />
+              </button>
+            ) : (
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveTitle();
+                }}
+              >
+                <input
+                  autoFocus
+                  dir="auto"
+                  value={draftTitle}
+                  maxLength={80}
+                  aria-label={t.actions.rename}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  className="min-h-[40px] w-full min-w-0 rounded-lg border border-white/14 bg-[#06070B] px-3 text-sm text-[#F4F5F7]"
+                />
+                <button
+                  type="submit"
+                  aria-label={t.actions.save}
+                  className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg bg-[#F4F5F7] text-[#06070B]"
+                >
+                  <Check className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </form>
+            )}
             {dateLabel && (
               <p className="mt-0.5 text-xs text-[#98A0AD]">{dateLabel}</p>
             )}
@@ -120,6 +196,7 @@ export function RecordingsPlaybackModal({
           <div className="aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#06070B]">
             {objectUrl ? (
               <video
+                ref={videoRef}
                 src={objectUrl}
                 controls
                 playsInline
@@ -135,6 +212,68 @@ export function RecordingsPlaybackModal({
               </div>
             )}
           </div>
+
+          {trimRange && (
+            <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-[#151821] p-4">
+              {(
+                [
+                  ['startMs', t.recordings.trimStart],
+                  ['endMs', t.recordings.trimEnd],
+                ] as const
+              ).map(([edge, label]) => (
+                <label key={edge} className="block text-xs text-[#98A0AD]">
+                  <span className="flex justify-between">
+                    <span>{label}</span>
+                    <span dir="ltr" className="font-mono tabular-nums text-[#F4F5F7]">
+                      {formatDuration(trimRange[edge])}
+                    </span>
+                  </span>
+                  <input
+                    type="range"
+                    dir="ltr"
+                    min={0}
+                    max={recording.durationMs}
+                    step={100}
+                    value={trimRange[edge]}
+                    onChange={(e) => {
+                      const value = Number(e.target.value);
+                      const next =
+                        edge === 'startMs'
+                          ? {
+                              ...trimRange,
+                              startMs: Math.min(value, trimRange.endMs - MIN_TRIM_MS),
+                            }
+                          : {
+                              ...trimRange,
+                              endMs: Math.max(value, trimRange.startMs + MIN_TRIM_MS),
+                            };
+                      updateTrim(next, next[edge]);
+                    }}
+                    className="mt-1 h-10 w-full accent-[#E5A93C]"
+                  />
+                </label>
+              ))}
+              <p className="text-xs leading-relaxed text-[#98A0AD]">{t.recordings.trimHint}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={isTrimming}
+                  onClick={() => void submitTrim()}
+                  className="min-h-[42px] rounded-xl bg-[#E5A93C] px-4 text-xs font-semibold text-[#06070B] disabled:opacity-50"
+                >
+                  {isTrimming ? t.recordings.trimming : t.recordings.trimSave}
+                </button>
+                <button
+                  type="button"
+                  disabled={isTrimming}
+                  onClick={() => setTrimRange(null)}
+                  className={secondaryButton}
+                >
+                  {t.actions.cancel}
+                </button>
+              </div>
+            </div>
+          )}
 
           <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-xs sm:grid-cols-4">
             <div>
@@ -163,7 +302,7 @@ export function RecordingsPlaybackModal({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-5 py-3.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onShare(recording)}
@@ -180,6 +319,29 @@ export function RecordingsPlaybackModal({
               >
                 <Download className="h-3.5 w-3.5" strokeWidth={2} />
                 <span>{t.actions.download}</span>
+              </button>
+            )}
+            {onSaveToGallery && (
+              <button
+                type="button"
+                disabled={recording.savedToGallery}
+                onClick={() => onSaveToGallery(recording.id)}
+                className={secondaryButton}
+              >
+                <Images className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>
+                  {recording.savedToGallery ? t.recordings.inGallery : t.actions.saveToGallery}
+                </span>
+              </button>
+            )}
+            {onTrim && !trimRange && recording.durationMs > MIN_TRIM_MS * 2 && (
+              <button
+                type="button"
+                onClick={() => setTrimRange({ startMs: 0, endMs: recording.durationMs })}
+                className={secondaryButton}
+              >
+                <Scissors className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>{t.actions.trim}</span>
               </button>
             )}
           </div>

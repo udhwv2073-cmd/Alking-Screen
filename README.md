@@ -50,7 +50,7 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
 
 - **Native Android Capture (`android/`, `native/android/`)**: Uses Android `MediaProjection` + `ScreenRecordForegroundService` with foreground notification controls (`Pause`, `Resume`, `Stop`), temporary `.part` -> atomic `.mp4` finalization, `MediaMetadataRetriever` thumbnails, and `FileProvider` sharing.
 - **Desktop Web Capture (`src/recorder/webScreenRecorderEngine.ts`)**: Uses standard `navigator.mediaDevices.getDisplayMedia`, `MediaRecorder`, optional Web Audio microphone mixing, and local IndexedDB (`alking_camera_recordings_db`) persistence.
-- **Truthful Capability Reporting**: Never fakes native capture inside mobile browsers and never advertises Android internal device audio while disabled.
+- **Truthful Capability Reporting**: Never fakes native capture inside mobile browsers and reports device audio only when it is really being captured.
 - **Brand Identity (`assets/`, `scripts/generate-icons.py`)**: Official emblem-style logo (record screen, film strip, play button, scissors), adaptive + legacy Android launcher icons, brand splash screens, and web favicons generated from one source file.
 - **Stage Status**: Phase 2.1.2 plus `v1.1.0` brand refresh (Android API 23–25 path-validation compatibility, dev server stabilization, UI/UX refresh, new app icon, and documentation). Video editing / AI Studio workflows (Phase 3) are intentionally deferred.
 
@@ -68,6 +68,10 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
   - Automatic frame thumbnails, duration, formatted capture date/time, resolution, file size, orientation, and active audio indicators
   - Local playback modal (`RecordingsPlaybackModal`), native/Web Share (`Share`), local browser download (`Download`), and 2-step deletion confirmation
   - Explicit loading skeleton, empty-library CTA, error alert with retry, and storage-usage totals
+  - Rename, search, and sort recordings; lossless trimming on Android (saved as a new clip)
+- **Android Gallery Copies**: Recordings are copied automatically to `Movies/Alking Screen`, where they survive uninstalling. The automatic copy can be turned off, and an option keeps only the gallery copy to save space.
+- **Quick Settings Tile**: Start or stop a recording from the Android notification shade with the last app settings (system consent is still requested every time).
+- **Recording Limits**: Optional maximum duration (5 / 15 / 30 / 60 minutes) and an estimate of the recording time left.
 - **Internationalization & RTL**: Complete **English (`en`)**, **German (`de`)**, and **Arabic (`ar`)** UI translations with automatic document `dir="rtl"` and `lang` synchronization.
 - **Session Diagnostics & Privacy Guarantees**: Live recorder lifecycle log, capability matrix, low-storage warnings (`< 150 MB`), and zero silent uploads.
 
@@ -255,7 +259,8 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 | Permission | Purpose |
 | :--- | :--- |
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required by Android to keep screen projection alive reliably in a visible foreground service |
-| `FOREGROUND_SERVICE_MICROPHONE` & `RECORD_AUDIO` | Requested explicitly when microphone recording is enabled; gracefully falls back to video-only capture if denied |
+| `FOREGROUND_SERVICE_MICROPHONE` & `RECORD_AUDIO` | Requested explicitly when microphone or device-audio recording is enabled; gracefully falls back to video-only capture if denied |
+| `WRITE_EXTERNAL_STORAGE` (Android 9 and older only) | Saves gallery copies; newer versions need no storage permission |
 | `POST_NOTIFICATIONS` | Displays active recording status and Pause / Resume / Stop actions in Android's notification shade (Android 13+) |
 | `INTERNET` | Standard Capacitor WebView local-host bridge allowance |
 
@@ -265,7 +270,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 
 | Platform / Engine | Microphone | Internal System Audio | Notes |
 | :--- | :--- | :--- | :--- |
-| **Android (`MediaProjection`)** | Supported (with explicit runtime permission + fallback) | **Unavailable / Disabled** | Truthfully reported as unsupported in `getCapabilities()` (`supportsInternalAudio: false`) and disabled in Settings |
+| **Android (`MediaProjection`)** | Supported (with explicit runtime permission + fallback) | Supported on Android 10+ (`InternalAudioRecorder`) | Can be mixed with the microphone. Apps that block playback capture stay silent |
 | **Desktop Web (`getDisplayMedia`)** | Supported (mixed via `AudioContext`) | Browser / OS dependent | Requires user selection of tab/system audio in the browser consent dialog |
 | **Mobile Browser** | Unsupported for screen recording | Unsupported | Mobile browsers block cross-app screen capture; native Capacitor APK is required |
 | **iOS (`native/ios/`)** | Reference source only | Reference source only | Out of scope for Phase 2.1.2 verification |
@@ -278,7 +283,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 - **Strict Recording Path Validation (`RecordingPathValidator`)**: Android native file lookup, playback resolution, sharing, and deletion reject traversal (`..`), URL-encoded separators/dots, symlinks (`Os.lstat` / `OsConstants.S_ISLNK`), and paths outside canonical recordings storage — compatible down to Android API 23 (`minSdk 23`) without `java.nio.file.Files` (`API 26+`).
 - **Safe Playback & Sharing**: Native recordings use Android `FileProvider` URIs for sharing and `Capacitor.convertFileSrc` (via `resolveNativePlaybackUri`) for WebView playback while blocking unsafe URI schemes (`javascript:`, `vbscript:`, `data:text/html`).
 - **Sanitized Error Reporting**: `mapRecorderError()` strips stack traces and internal filesystem paths before surfacing messages to UI or logs.
-- **Local-First Storage**: Recordings are stored strictly on-device (`AlkingRecordings/` on Android, IndexedDB on Web) with zero automatic cloud uploads.
+- **Local-First Storage**: Recordings are stored strictly on-device (`AlkingRecordings/` on Android, IndexedDB on Web) with zero automatic cloud uploads by the app, and Android backup is disabled. Gallery copies (`Movies/Alking Screen`) are visible to other apps, so a backup app such as Google Photos may upload them if the user enabled that.
 
 ---
 
@@ -293,7 +298,8 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 
 ## 14. Known Limitations
 
-- **Android Internal Audio**: Not implemented in `ScreenRecordForegroundService.kt` (`AudioPlaybackCaptureConfiguration` is deferred); truthfully disabled in the UI.
+- **Android Internal Audio**: Needs Android 10+, and apps can opt out of playback capture (calls and protected media stay silent).
+- **Trimming**: Android only. Cuts start at the nearest earlier key frame (about one second).
 - **Physical Device & Toolchain Dependency**: Compiling `./gradlew assembleDebug` and testing hardware `MediaCodec` / `MediaProjection` behavior require a workstation with JDK 21, Android SDK 35, and a physical Android device.
 - **Mobile Browsers**: Safari/Chrome on Android and iOS cannot record other apps via Web APIs.
 - **Backend Job Queue**: `server/jobs/queue.ts` persists state to a single-node local JSON snapshot and is not a distributed worker queue; cloud Gemini execution remains inactive (`available: false`).
@@ -306,7 +312,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 - **Phase 1.2 (Complete)**: Architecture stabilization, strict No-Music Policy, IndexedDB v2 schema, hardened Express queue, and native safety hardening.
 - **Phase 2 / 2.1 / 2.1.2 (Complete)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
 - **v1.1.0 (Current release)**: New brand logo, adaptive + legacy Android launcher icons in all densities, brand splash screens, web favicons, and rebuilt debug APK.
-- **Upcoming**: Physical Android device validation across API 23–35, optional Android API 29+ internal audio evaluation, and subsequent Phase 3 speech/caption workflow exploration under the No-Music Policy.
+- **Upcoming**: Physical Android device validation across API 23–35, and subsequent Phase 3 speech/caption workflow exploration under the No-Music Policy.
 
 ---
 

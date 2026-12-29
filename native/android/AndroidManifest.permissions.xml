@@ -1,7 +1,8 @@
 <!--
   Merge these entries into android/app/src/main/AndroidManifest.xml
   after running `npx cap add android`.
-  Also copy native/android/file_paths.xml to android/app/src/main/res/xml/file_paths.xml.
+  Also copy native/android/file_paths.xml to android/app/src/main/res/xml/file_paths.xml,
+  ic_tile_record.xml to res/drawable/, and define the `tile_record` string.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -9,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Gallery copies need this only before scoped storage (Android 9 and older). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <application>
         <service
@@ -16,6 +19,24 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
+
+        <service
+            android:name="com.alking.cameraai.recorder.RecordTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_record"
+            android:label="@string/tile_record"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name="com.alking.cameraai.recorder.QuickRecordActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -429,6 +429,8 @@ export class BackgroundJobQueue {
       await this.safeCleanup(tempHandle);
       tempHandle = null;
 
+      // A handler that ignores the abort signal can still resolve after the deadline.
+      if (timedOut) throw new Error('Handler resolved after its timeout.');
       if (entry.activeRunToken !== runToken || controller.signal.aborted) {
         return;
       }

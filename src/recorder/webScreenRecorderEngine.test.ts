@@ -61,6 +61,9 @@ const DEFAULT_SETTINGS: ScreenRecorderSettings = {
   countdownSeconds: 0,
   includeMicrophone: false,
   includeInternalAudio: true,
+  maxDurationMinutes: 0,
+  saveToGallery: true,
+  keepAppCopy: true,
 };
 
 function installMockBrowserAPIs(options: {
@@ -362,5 +365,63 @@ test('WebScreenRecorderEngine rejects cleanly on empty output or MediaRecorder.o
     assert.equal(envErr.videoTrack.stopped, true);
   } finally {
     envErr.restore();
+  }
+});
+
+test('WebScreenRecorderEngine keeps captured data and notifies the UI on a mid-recording encoder error', async () => {
+  const env = installMockBrowserAPIs({});
+  try {
+    const engine = new WebScreenRecorderEngine();
+    const cb = makeCallbacks();
+    await engine.start(DEFAULT_SETTINGS, cb.callbacks);
+    env.getRecorder().emitChunk(900);
+    env.getRecorder().onerror?.();
+    assert.equal(cb.interruptions.length, 1);
+    assert.equal((await engine.stop()).blob.size, 900);
+  } finally {
+    env.restore();
+  }
+});
+
+test('WebScreenRecorderEngine waits for beforeRecord and releases streams if it is cancelled or sharing ends', async () => {
+  const env = installMockBrowserAPIs({ chunksOnStop: [10] });
+  try {
+    const engine = new WebScreenRecorderEngine();
+    const cb = makeCallbacks();
+
+    let finishCountdown = () => {};
+    const started = engine.start(DEFAULT_SETTINGS, {
+      ...cb.callbacks,
+      beforeRecord: () => new Promise((resolve) => (finishCountdown = resolve)),
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(cb.getStartedCount(), 0);
+    assert.equal(env.getRecorder(), undefined);
+    finishCountdown();
+    await started;
+    assert.equal(cb.getStartedCount(), 1);
+    await engine.stop();
+
+    env.videoTrack.stopped = false;
+    await assert.rejects(
+      engine.start(DEFAULT_SETTINGS, {
+        ...cb.callbacks,
+        beforeRecord: () => Promise.reject(new Error('cancelled')),
+      }),
+      /cancelled/,
+    );
+    assert.equal(env.videoTrack.stopped, true);
+
+    env.videoTrack.stopped = false;
+    const ended = engine.start(DEFAULT_SETTINGS, {
+      ...cb.callbacks,
+      beforeRecord: () => new Promise(() => {}),
+    });
+    setTimeout(() => env.videoTrack.emitEnded(), 5);
+    await assert.rejects(ended, /sharing ended/i);
+    assert.equal(env.videoTrack.stopped, true);
+    assert.equal(cb.getStartedCount(), 1);
+  } finally {
+    env.restore();
   }
 });

@@ -4,6 +4,7 @@ import {
   CircleDot,
   Download,
   Film,
+  Images,
   Play,
   RefreshCw,
   Share2,
@@ -11,11 +12,12 @@ import {
 } from 'lucide-react';
 import {
   computeTotalRecordingsBytes,
+  filterAndSortRecordings,
   formatBytes,
   formatDuration,
   formatRecordingDate,
 } from '../recorder/config';
-import type { RecordingMetadata } from '../recorder/types';
+import type { RecordingMetadata, RecordingSort } from '../recorder/types';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
 
 interface RecordingsScreenProps {
@@ -30,6 +32,8 @@ interface RecordingsScreenProps {
   onShare: (meta: RecordingMetadata) => void;
   onDownload: (meta: RecordingMetadata) => void;
   onDelete: (id: string) => void;
+  /** Undefined on platforms without a gallery. */
+  onSaveToGallery?: (id: string) => void;
 }
 
 export function RecordingsScreen({
@@ -44,7 +48,11 @@ export function RecordingsScreen({
   onShare,
   onDownload,
   onDelete,
+  onSaveToGallery,
 }: RecordingsScreenProps) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<RecordingSort>('newest');
+  const visibleRecordings = filterAndSortRecordings(recordings, query, sort);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const totalBytes = computeTotalRecordingsBytes(recordings);
 
@@ -177,8 +185,37 @@ export function RecordingsScreen({
             </div>
           )}
 
+          <div className="flex gap-2">
+            <input
+              type="search"
+              dir="auto"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.recordings.searchLabel}
+              aria-label={t.recordings.searchLabel}
+              className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0E1016] px-3.5 text-sm text-[#F4F5F7] placeholder:text-[#98A0AD]"
+            />
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as RecordingSort)}
+              aria-label={t.recordings.sortLabel}
+              className="min-h-[44px] rounded-xl border border-white/10 bg-[#0E1016] px-3 text-xs font-medium text-[#F4F5F7]"
+            >
+              <option value="newest">{t.recordings.sortNewest}</option>
+              <option value="oldest">{t.recordings.sortOldest}</option>
+              <option value="largest">{t.recordings.sortLargest}</option>
+              <option value="name">{t.recordings.sortName}</option>
+            </select>
+          </div>
+
+          {visibleRecordings.length === 0 && (
+            <p role="status" className="py-10 text-center text-sm text-[#98A0AD]">
+              {t.recordings.noMatches}
+            </p>
+          )}
+
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            {recordings.map((item) => {
+            {visibleRecordings.map((item) => {
               const isConfirming = confirmDeleteId === item.id;
               const dateLabel = formatRecordingDate(item.createdAt, locale);
               return (
@@ -222,6 +259,12 @@ export function RecordingsScreen({
                       <h2 className="truncate text-sm font-semibold text-[#F4F5F7]">
                         {item.title}
                       </h2>
+                      {item.savedToGallery && (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[#34D399]">
+                          <Images className="h-3 w-3" strokeWidth={2} />
+                          {t.recordings.inGallery}
+                        </span>
+                      )}
                     </div>
 
                     {dateLabel && (
@@ -271,6 +314,16 @@ export function RecordingsScreen({
                             className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-white/10 bg-[#151821] text-[#F4F5F7] transition-colors hover:bg-white/12"
                           >
                             <Download className="h-3.5 w-3.5" strokeWidth={1.8} />
+                          </button>
+                        )}
+                        {onSaveToGallery && !item.savedToGallery && (
+                          <button
+                            type="button"
+                            onClick={() => onSaveToGallery(item.id)}
+                            aria-label={`${t.actions.saveToGallery} ${item.title}`}
+                            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-white/10 bg-[#151821] text-[#F4F5F7] transition-colors hover:bg-white/12"
+                          >
+                            <Images className="h-3.5 w-3.5" strokeWidth={1.8} />
                           </button>
                         )}
                       </div>

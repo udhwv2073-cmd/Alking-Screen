@@ -175,6 +175,24 @@ export class WebScreenRecorderEngine {
 
     callbacks.onAudioStatus(this.hasMicAudio, this.hasInternalAudio);
 
+    if (callbacks.beforeRecord) {
+      const sharingEnded = new Promise<never>((_, reject) => {
+        const fail = () => {
+          const err = new Error('Screen sharing ended before recording started.');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        if (videoTrack.readyState === 'ended') fail();
+        else videoTrack.addEventListener('ended', fail, { once: true });
+      });
+      try {
+        await Promise.race([sharingEnded, callbacks.beforeRecord()]);
+      } catch (err) {
+        this.cleanupStreams();
+        throw err;
+      }
+    }
+
     const mixedStream = new MediaStream(outputTracks);
     this.mixedStream = mixedStream;
 
@@ -212,23 +230,31 @@ export class WebScreenRecorderEngine {
       }
     };
 
+    const notifyInterrupted = (reason: string) => {
+      if (this.interruptionNotified || this.activeStopPromise) return;
+      this.interruptionNotified = true;
+      callbacks.onInterrupted(reason);
+    };
+
     recorder.onerror = () => {
-      const err = new Error('MediaRecorder encountered an encoding error.');
-      err.name = 'InvalidStateError';
-      this.finalizeFailure(err);
+      if (this.chunks.length > 0) {
+        // Keep everything captured before the encoder failed.
+        this.finalizeSuccess();
+      } else {
+        const err = new Error('MediaRecorder encountered an encoding error.');
+        err.name = 'InvalidStateError';
+        this.finalizeFailure(err);
+      }
+      notifyInterrupted('The video encoder failed; recording stopped.');
     };
 
     recorder.onstop = () => {
       this.finalizeSuccess();
+      notifyInterrupted('Recording was stopped by the browser.');
     };
 
-    const handleEnded = () => {
-      if (this.interruptionNotified) return;
-      this.interruptionNotified = true;
-      callbacks.onInterrupted(
-        'Screen sharing ended by the browser or operating system.',
-      );
-    };
+    const handleEnded = () =>
+      notifyInterrupted('Screen sharing ended by the browser or operating system.');
     this.displayEndedListener = handleEnded;
     videoTrack.addEventListener('ended', handleEnded);
 

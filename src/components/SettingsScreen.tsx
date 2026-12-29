@@ -2,6 +2,7 @@ import { Check, Info, Minus } from 'lucide-react';
 import { computeTotalRecordingsBytes, formatBytes } from '../recorder/config';
 import type {
   CountdownSeconds,
+  MaxDurationMinutes,
   RecorderLifecycleEvent,
   RecordingFps,
   RecordingMetadata,
@@ -25,6 +26,7 @@ const RESOLUTIONS: readonly RecordingResolution[] = ['720p', '1080p', '1440p', '
 const FPS_OPTIONS: readonly RecordingFps[] = [24, 30, 60];
 const QUALITY_OPTIONS: readonly VideoQualityPreset[] = ['standard', 'high', 'ultra'];
 const COUNTDOWN_OPTIONS: readonly CountdownSeconds[] = [0, 3, 5, 10];
+const MAX_DURATION_OPTIONS: readonly MaxDurationMinutes[] = [0, 5, 15, 30, 60];
 
 export function SettingsScreen({
   t,
@@ -175,6 +177,34 @@ export function SettingsScreen({
             })}
           </div>
         </div>
+
+        <div>
+          <p className="mb-2 text-sm font-medium text-[#F4F5F7]">
+            {t.settings.maxDuration}
+          </p>
+          <div className="grid grid-cols-5 gap-1 rounded-xl border border-white/10 bg-[#06070B] p-1">
+            {MAX_DURATION_OPTIONS.map((minutes) => {
+              const active = settings.maxDurationMinutes === minutes;
+              return (
+                <button
+                  key={minutes}
+                  type="button"
+                  onClick={() => onUpdateSettings({ maxDurationMinutes: minutes })}
+                  aria-pressed={active}
+                  className={`min-h-[42px] rounded-lg px-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[#F4F5F7] text-[#06070B] font-semibold'
+                      : 'text-[#98A0AD] hover:text-[#F4F5F7]'
+                  }`}
+                >
+                  {minutes === 0
+                    ? t.settings.countdownOff
+                    : `${minutes} ${t.settings.minutesSuffix}`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* Audio & consent */}
@@ -221,6 +251,24 @@ export function SettingsScreen({
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
           {t.settings.storageSection}
         </h2>
+        {isAndroidNative && (
+          <div className="mb-3 space-y-4 border-b border-white/8 pb-4">
+            <ToggleRow
+              label={t.settings.saveToGallery}
+              description={t.settings.saveToGalleryDesc}
+              checked={settings.saveToGallery}
+              disabled={false}
+              onToggle={() => onUpdateSettings({ saveToGallery: !settings.saveToGallery })}
+            />
+            <ToggleRow
+              label={t.settings.deleteAppCopy}
+              description={t.settings.deleteAppCopyDesc}
+              checked={settings.saveToGallery && !settings.keepAppCopy}
+              disabled={!settings.saveToGallery}
+              onToggle={() => onUpdateSettings({ keepAppCopy: !settings.keepAppCopy })}
+            />
+          </div>
+        )}
         <dl className="divide-y divide-white/8 text-sm">
           <div className="flex items-center justify-between gap-4 py-2.5">
             <dt className="text-[#98A0AD]">{t.settings.availableSpaceLabel}</dt>

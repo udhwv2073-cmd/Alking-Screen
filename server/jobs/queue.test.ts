@@ -446,3 +446,20 @@ test('job queue restoreSnapshot rejects malformed records, traversal IDs, and mu
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 });
+
+test('job queue fails a job whose handler ignores the abort signal and resolves after the timeout', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'alking-qlate-'));
+  const queue = new BackgroundJobQueue({
+    jobTimeoutMs: 500,
+    tempManager: new SecureTempManager(tmpRoot),
+  });
+  queue.registerHandler('system.noop', async () => {
+    await new Promise((r) => setTimeout(r, 600));
+    return { late: true };
+  });
+  const job = queue.createJob({ type: 'system.noop' });
+  const finished = await waitForStatus(queue, job.id, ['failed', 'succeeded']);
+  assert.equal(finished.status, 'failed');
+  assert.equal(finished.error?.code, 'job_timeout');
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
