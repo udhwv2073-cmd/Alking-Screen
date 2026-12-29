@@ -2,15 +2,49 @@
   <img src="assets/logo-source.png" alt="Alking Screen — Record · Edit · Create" width="420" />
 </p>
 
-# Alking Screen
+<p align="center">
+  <a href="#16-branding--app-icon"><img src="https://img.shields.io/badge/version-1.1.0-E5A93C?style=for-the-badge&labelColor=06070B" alt="Version 1.1.0" /></a>
+  <img src="https://img.shields.io/badge/platform-Android%20%C2%B7%20Web-06070B?style=for-the-badge&labelColor=06070B" alt="Platform: Android and Web" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E5A93C?style=for-the-badge&labelColor=06070B" alt="License: MIT" /></a>
+</p>
 
-Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
+<p align="center">
+  <strong>Consent-based screen recorder for Android and the desktop web.</strong><br />
+  Record your screen on-device, keep every file local, and share or delete it on your terms.
+</p>
 
-**Current release:** `v1.1.0` (`versionCode 2`) — new brand logo, launcher icons, splash screens, and web favicons. See [Branding & App Icon](#16-branding--app-icon).
+> **Current release — `v1.1.0` (`versionCode 2`)**: new Alking Screen brand logo, Android launcher icons in every density, splash screens, and web favicons. See [16. Branding & App Icon](#16-branding--app-icon).
+
+---
+
+## Contents
+
+| | |
+| :--- | :--- |
+| [1. Project Overview](#1-project-overview) | [10. Permissions](#10-permissions) |
+| [2. Features](#2-features) | [11. Audio Capabilities](#11-audio-capabilities) |
+| [3. Tech Stack](#3-tech-stack) | [12. Security & Privacy](#12-security--privacy) |
+| [4. Architecture Overview](#4-architecture-overview) | [13. Strict No-Music Policy](#13-strict-no-music-policy) |
+| [5. Requirements](#5-requirements) | [14. Known Limitations](#14-known-limitations) |
+| [6. Installation](#6-installation) | [15. Roadmap](#15-roadmap) |
+| [7. Development Server](#7-development-server) | [16. Branding & App Icon](#16-branding--app-icon) |
+| [8. Testing](#8-testing) | [17. Project Notes & Licensing](#17-project-notes--licensing) |
+| [9. Android Build & Run](#9-android-build--run) | |
 
 ---
 
 ## 1. Project Overview
+
+Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
+
+| | |
+| :--- | :--- |
+| **App** | Alking Screen |
+| **Publisher** | Alking.ai |
+| **Package** | `com.alking.cameraai` |
+| **Current version** | `1.1.0` (`versionCode 2`) |
+| **Platforms** | Android 6.0+ (API 23–35) · Desktop web |
+| **License** | MIT |
 
 **Alking Screen** captures screen video locally after explicit operating-system consent, manages recordings directly on the device, and enforces strict security, truthfulness, and privacy guarantees:
 
@@ -40,6 +74,19 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
 ---
 
 ## 3. Tech Stack
+
+<p>
+  <img src="https://img.shields.io/badge/React-19.0.1-61DAFB?style=for-the-badge&logo=react&logoColor=06070B" alt="React 19.0.1" />
+  <img src="https://img.shields.io/badge/TypeScript-7.0.2-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 7.0.2" />
+  <img src="https://img.shields.io/badge/Vite-8.3.0-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite 8.3.0" />
+  <img src="https://img.shields.io/badge/Tailwind%20CSS-4.3.3-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4.3.3" />
+</p>
+<p>
+  <img src="https://img.shields.io/badge/Capacitor-7.6.11-119EFF?style=for-the-badge&logo=capacitor&logoColor=white" alt="Capacitor 7.6.11" />
+  <img src="https://img.shields.io/badge/Android-API%2023%E2%80%9335-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android API 23-35" />
+  <img src="https://img.shields.io/badge/Kotlin-1.9.25-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 1.9.25" />
+  <img src="https://img.shields.io/badge/Express-4.21.2-000000?style=for-the-badge&logo=express&logoColor=white" alt="Express 4.21.2" />
+</p>
 
 | Layer | Technology / Version |
 | :--- | :--- |
@@ -267,9 +314,18 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 
 The Alking Screen brand logo is stored in `assets/logo-source.png` (1254×1254: emblem + wordmark "Alking Screen · Record · Edit · Create"). The launcher icon uses the emblem from that logo (record screen + film strip + play button + scissors on a deep navy background).
 
-<img src="assets/logo-source.png" alt="Alking Screen logo" width="360" />
+<p align="center">
+  <img src="assets/logo-source.png" alt="Alking Screen full logo" width="340" />
+  &nbsp;&nbsp;
+  <img src="assets/icon-master-1024.png" alt="Alking Screen master icon" width="150" />
+</p>
 
-![Alking Screen icon](assets/icon-master-1024.png)
+<p align="center">
+  <img src="https://img.shields.io/badge/Obsidian-%2306070B-06070B?style=for-the-badge&labelColor=06070B" alt="Obsidian #06070B" />
+  <img src="https://img.shields.io/badge/Amber-%23E5A93C-E5A93C?style=for-the-badge&labelColor=06070B" alt="Amber #E5A93C" />
+  <img src="https://img.shields.io/badge/Record%20Red-%23E5484D-E5484D?style=for-the-badge&labelColor=06070B" alt="Record Red #E5484D" />
+  <img src="https://img.shields.io/badge/Icon%20Background-%2302050F-02050F?style=for-the-badge&labelColor=06070B" alt="Icon background #02050F" />
+</p>
 
 - **Master icon**: `assets/icon-master-1024.png` (1024×1024)
 - **Android launcher icons**: `android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/`
@@ -294,3 +350,9 @@ This requires Python 3 with Pillow and NumPy. Then rebuild the web bundle and th
 
 - **Repository License**: Released under the MIT License. See the `LICENSE` file in the repository root. All source code and assets belong to **Alking.ai**.
 - **Commit / Branch Hygiene**: Keep `.env`, `node_modules/`, `dist/`, `.alking-data/`, `.alking-tmp/`, and Android build artifacts untracked via `.gitignore`.
+
+---
+
+<p align="center">
+  <sub>Alking Screen by <strong>Alking.ai</strong> · Record · Edit · Create · Released under the MIT License</sub>
+</p>
