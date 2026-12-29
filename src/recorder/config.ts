@@ -1,7 +1,9 @@
 import type {
   RecorderEngineKind,
   RecordingFps,
+  RecordingMetadata,
   RecordingResolution,
+  RecordingSort,
   ScreenRecorderCapabilities,
   ScreenRecorderSettings,
   VideoQualityPreset,
@@ -14,6 +16,9 @@ export const DEFAULT_RECORDER_SETTINGS: ScreenRecorderSettings = {
   countdownSeconds: 3,
   includeMicrophone: false,
   includeInternalAudio: true,
+  maxDurationMinutes: 0,
+  saveToGallery: true,
+  keepAppCopy: true,
 };
 
 export const LOW_STORAGE_THRESHOLD_BYTES = 150 * 1024 * 1024; // 150 MB
@@ -57,6 +62,37 @@ export function computeVideoBitrate(
   };
   const fpsFactor = fps === 60 ? 1.45 : fps === 24 ? 0.85 : 1.0;
   return Math.round(baseByRes[resolution] * fpsFactor * QUALITY_MULTIPLIER[quality]);
+}
+
+// The Android service refuses to start below this much free space.
+const RESERVED_STORAGE_BYTES = 100 * 1024 * 1024;
+
+/** Approximate recording time that fits in free storage at the current settings. */
+export function estimateRemainingMs(
+  freeBytes: number,
+  settings: ScreenRecorderSettings,
+  copiesPerRecording: 1 | 2,
+): number {
+  const bytesPerMs =
+    computeVideoBitrate(settings.resolution, settings.fps, settings.quality) / 8 / 1000;
+  return Math.max(0, freeBytes - RESERVED_STORAGE_BYTES) / (bytesPerMs * copiesPerRecording);
+}
+
+export function filterAndSortRecordings(
+  recordings: readonly RecordingMetadata[],
+  query: string,
+  sort: RecordingSort,
+): RecordingMetadata[] {
+  const needle = query.trim().toLocaleLowerCase();
+  const compare: Record<RecordingSort, (a: RecordingMetadata, b: RecordingMetadata) => number> = {
+    newest: (a, b) => b.createdAt - a.createdAt,
+    oldest: (a, b) => a.createdAt - b.createdAt,
+    largest: (a, b) => b.sizeBytes - a.sizeBytes,
+    name: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }),
+  };
+  return recordings
+    .filter((item) => item.title.toLocaleLowerCase().includes(needle))
+    .sort(compare[sort]);
 }
 
 const PREFERRED_MIME_TYPES = [

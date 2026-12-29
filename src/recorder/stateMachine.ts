@@ -37,7 +37,12 @@ export function transitionRecorderState(
 ): RecorderStateSnapshot {
   switch (event.type) {
     case 'START_COUNTDOWN':
-      if (current.state !== 'idle' && current.state !== 'error') {
+      // Web asks for consent first, because the prompt needs a fresh user gesture.
+      if (
+        current.state !== 'idle' &&
+        current.state !== 'error' &&
+        current.state !== 'requesting_consent'
+      ) {
         return current;
       }
       return {

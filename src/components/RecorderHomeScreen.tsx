@@ -15,7 +15,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { formatBytes, formatDuration } from '../recorder/config';
+import { estimateRemainingMs, formatBytes, formatDuration } from '../recorder/config';
 import type {
   RecorderError,
   RecordingMetadata,
@@ -438,6 +438,21 @@ export function RecorderHomeScreen({
                         ? `${formatBytes(capabilities.estimatedFreeBytes)} ${t.home.freeStorageLabel}`
                         : t.home.storageUnknown}
                     </p>
+                    {capabilities.estimatedFreeBytes !== null && (
+                      <p className="mt-0.5 truncate text-[11px] text-[#98A0AD]">
+                        <span dir="ltr">
+                          ≈{' '}
+                          {formatDuration(
+                            estimateRemainingMs(
+                              capabilities.estimatedFreeBytes,
+                              settings,
+                              isAndroidNative && settings.saveToGallery ? 2 : 1,
+                            ),
+                          )}
+                        </span>{' '}
+                        {t.home.remainingTimeLabel}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

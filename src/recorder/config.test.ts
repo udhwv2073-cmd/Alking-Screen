@@ -4,12 +4,16 @@ import {
   buildRecorderCapabilities,
   computeTotalRecordingsBytes,
   computeVideoBitrate,
+  DEFAULT_RECORDER_SETTINGS,
+  estimateRemainingMs,
+  filterAndSortRecordings,
   formatBytes,
   formatDuration,
   formatRecordingDate,
   getFileExtensionForMime,
   selectSupportedMimeType,
 } from './config';
+import type { RecordingMetadata } from './types';
 
 test('computeVideoBitrate scales with resolution, fps, and quality preset', () => {
   const std720 = computeVideoBitrate('720p', 30, 'standard');
@@ -161,4 +165,28 @@ test('buildRecorderCapabilities reports Android internal audio as unsupported wh
   });
   assert.equal(androidLegacyApi.supportsPauseResume, false);
   assert.equal(androidLegacyApi.supportsInternalAudio, false);
+});
+
+test('estimateRemainingMs reserves space and halves the time when a gallery copy is kept too', () => {
+  // 1080p30 high = 8 Mbit/s = 1 MB/s.
+  const free = 100 * 1024 * 1024 + 60_000_000;
+  assert.equal(estimateRemainingMs(free, DEFAULT_RECORDER_SETTINGS, 1), 60_000);
+  assert.equal(estimateRemainingMs(free, DEFAULT_RECORDER_SETTINGS, 2), 30_000);
+  assert.equal(estimateRemainingMs(10, DEFAULT_RECORDER_SETTINGS, 1), 0);
+});
+
+test('filterAndSortRecordings searches titles and sorts without mutating the input', () => {
+  const items = [
+    { title: 'Lesson 10', createdAt: 1, sizeBytes: 5 },
+    { title: 'lesson 2', createdAt: 3, sizeBytes: 9 },
+    { title: 'درس الفيزياء', createdAt: 2, sizeBytes: 1 },
+  ] as RecordingMetadata[];
+  const titles = (query: string, sort: Parameters<typeof filterAndSortRecordings>[2]) =>
+    filterAndSortRecordings(items, query, sort).map((item) => item.title);
+
+  assert.deepEqual(titles(' LESSON ', 'name'), ['lesson 2', 'Lesson 10']);
+  assert.deepEqual(titles('درس', 'newest'), ['درس الفيزياء']);
+  assert.deepEqual(titles('', 'largest')[0], 'lesson 2');
+  assert.deepEqual(titles('', 'oldest')[0], 'Lesson 10');
+  assert.equal(items[0].title, 'Lesson 10');
 });

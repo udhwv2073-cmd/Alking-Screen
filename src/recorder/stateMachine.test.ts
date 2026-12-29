@@ -163,3 +163,20 @@ test('mapRecorderError maps structured native error codes and sanitizes internal
   });
   assert.equal(stack.message, 'Unable to complete screen recording.');
 });
+
+test('countdown can follow web consent, and an idle UI can adopt a paused native session', () => {
+  const consent = transitionRecorderState(initialRecorderSnapshot, { type: 'REQUEST_CONSENT' });
+  const counting = transitionRecorderState(consent, { type: 'START_COUNTDOWN' });
+  assert.equal(counting.state, 'countdown');
+  assert.equal(
+    transitionRecorderState(counting, { type: 'START_RECORDING', nowMs: 1 }).state,
+    'recording',
+  );
+
+  const adopted = transitionRecorderState(
+    transitionRecorderState(initialRecorderSnapshot, { type: 'START_RECORDING', nowMs: 1_000 }),
+    { type: 'PAUSE', nowMs: 6_000 },
+  );
+  assert.equal(adopted.state, 'paused');
+  assert.equal(computeElapsedDurationMs(adopted, 99_000), 5_000);
+});

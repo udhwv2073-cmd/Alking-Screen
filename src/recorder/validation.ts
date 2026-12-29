@@ -3,6 +3,7 @@ import type { NativeRecordingFile } from './nativeBridge.ts';
 import type {
   AudioSourceKind,
   CountdownSeconds,
+  MaxDurationMinutes,
   RecorderEngineKind,
   RecordingFps,
   RecordingMetadata,
@@ -24,6 +25,7 @@ const VALID_QUALITIES = new Set<VideoQualityPreset>([
   'ultra',
 ]);
 const VALID_COUNTDOWNS = new Set<CountdownSeconds>([0, 3, 5, 10]);
+const VALID_MAX_DURATIONS = new Set<MaxDurationMinutes>([0, 5, 15, 30, 60]);
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,100}$/;
 const TEMP_FILE_SUFFIX_REGEX = /\.(part|tmp|partial|incomplete)$/i;
@@ -59,6 +61,19 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
     typeof obj.includeInternalAudio === 'boolean'
       ? obj.includeInternalAudio
       : DEFAULT_RECORDER_SETTINGS.includeInternalAudio;
+  const maxDurationMinutes = VALID_MAX_DURATIONS.has(
+    obj.maxDurationMinutes as MaxDurationMinutes,
+  )
+    ? (obj.maxDurationMinutes as MaxDurationMinutes)
+    : DEFAULT_RECORDER_SETTINGS.maxDurationMinutes;
+  const saveToGallery =
+    typeof obj.saveToGallery === 'boolean'
+      ? obj.saveToGallery
+      : DEFAULT_RECORDER_SETTINGS.saveToGallery;
+  const keepAppCopy =
+    typeof obj.keepAppCopy === 'boolean'
+      ? obj.keepAppCopy
+      : DEFAULT_RECORDER_SETTINGS.keepAppCopy;
 
   return {
     resolution,
@@ -67,6 +82,9 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
     countdownSeconds,
     includeMicrophone,
     includeInternalAudio,
+    maxDurationMinutes,
+    saveToGallery,
+    keepAppCopy,
   };
 }
 
@@ -165,6 +183,7 @@ export function normalizeNativeRecordingFile(
         ? file.thumbnailDataUrl
         : undefined,
     nativeUri: file.uri,
+    savedToGallery: file.savedToGallery === true,
   };
 }
 

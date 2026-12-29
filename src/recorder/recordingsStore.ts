@@ -68,6 +68,22 @@ export async function getLocalRecordingBlob(id: string): Promise<Blob | null> {
   });
 }
 
+export async function renameLocalRecording(id: string, title: string): Promise<void> {
+  const db = await openAlkingDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(ALKING_DB_STORES.RECORDINGS_META, 'readwrite');
+    const store = tx.objectStore(ALKING_DB_STORES.RECORDINGS_META);
+    const request = store.get(id);
+    request.onsuccess = () => {
+      if (request.result) store.put({ ...(request.result as RecordingMetadata), title });
+      else tx.abort();
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to rename recording.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Recording to rename was not found.'));
+  });
+}
+
 export async function deleteLocalRecording(id: string): Promise<void> {
   if (!id) return;
   const db = await openAlkingDatabase();

@@ -92,6 +92,9 @@ test('sanitizeRecorderSettings validates persisted preferences per field', () =>
     countdownSeconds: 7,
     includeMicrophone: true,
     includeInternalAudio: 'yes',
+    maxDurationMinutes: 7,
+    saveToGallery: false,
+    keepAppCopy: 'no',
   });
   assert.equal(sanitized.resolution, '1440p');
   assert.equal(sanitized.fps, DEFAULT_RECORDER_SETTINGS.fps);
@@ -99,6 +102,10 @@ test('sanitizeRecorderSettings validates persisted preferences per field', () =>
   assert.equal(sanitized.countdownSeconds, DEFAULT_RECORDER_SETTINGS.countdownSeconds);
   assert.equal(sanitized.includeMicrophone, true);
   assert.equal(sanitized.includeInternalAudio, DEFAULT_RECORDER_SETTINGS.includeInternalAudio);
+  assert.equal(sanitized.maxDurationMinutes, 0);
+  assert.equal(sanitized.saveToGallery, false);
+  // Deleting the app copy must never be switched on by a corrupt value.
+  assert.equal(sanitized.keepAppCopy, true);
 });
 
 test('isTempOrPartialRecordingName detects incomplete capture artifacts', () => {

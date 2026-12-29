@@ -22,6 +22,11 @@ export type RecordingFps = 24 | 30 | 60;
 
 export type CountdownSeconds = 0 | 3 | 5 | 10;
 
+/** 0 means no limit. */
+export type MaxDurationMinutes = 0 | 5 | 15 | 30 | 60;
+
+export type RecordingSort = 'newest' | 'oldest' | 'largest' | 'name';
+
 export interface ScreenRecorderSettings {
   resolution: RecordingResolution;
   fps: RecordingFps;
@@ -29,6 +34,11 @@ export interface ScreenRecorderSettings {
   countdownSeconds: CountdownSeconds;
   includeMicrophone: boolean;
   includeInternalAudio: boolean;
+  maxDurationMinutes: MaxDurationMinutes;
+  /** Android only: copy finished recordings to the public gallery. */
+  saveToGallery: boolean;
+  /** Android only: when false, the app copy is deleted once the gallery copy is complete. */
+  keepAppCopy: boolean;
 }
 
 export type RecorderEngineKind = 'web_display_media' | 'android_media_projection' | 'ios_replaykit';
@@ -96,6 +106,7 @@ export interface RecordingMetadata {
   engine: RecorderEngineKind;
   thumbnailDataUrl?: string;
   nativeUri?: string;
+  savedToGallery?: boolean;
 }
 
 export interface ActiveRecordingResult {
@@ -117,6 +128,8 @@ export interface RecorderLifecycleEvent {
 }
 
 export interface RecordingStartCallbacks {
+  /** Awaited after consent and before capture starts; rejecting releases all streams. */
+  beforeRecord?: () => Promise<void>;
   onChunkSize: (totalBytes: number) => void;
   onInterrupted: (reason: string) => void;
   onMicWarning: (message: string) => void;

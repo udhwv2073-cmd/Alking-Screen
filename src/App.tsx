@@ -29,14 +29,18 @@ function loadInitialLocale(): Locale {
 export default function App() {
   const [locale, setLocale] = useState<Locale>(loadInitialLocale);
   const [activeTab, setActiveTab] = useState<AppTab>('record');
-  const [selectedRecording, setSelectedRecording] =
-    useState<RecordingMetadata | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
   const localeConfig = getLocaleConfig(locale);
   const t = TRANSLATIONS[locale];
   const recorder = useScreenRecorder();
+  const selectedRecording =
+    recorder.recordings.find((item) => item.id === selectedId) ?? null;
+  const isAndroidApp =
+    recorder.capabilities.nativeBridgeDetected &&
+    recorder.capabilities.platform === 'android';
 
   useEffect(() => {
     document.documentElement.lang = localeConfig.code;
@@ -87,18 +91,40 @@ export default function App() {
 
   const handleDeleteRecording = useCallback(
     async (id: string) => {
+      const inGallery = recorder.recordings.find((item) => item.id === id)?.savedToGallery;
       const deleted = await recorder.deleteRecording(id);
-      showNotice(
-        deleted ? t.recordings.deletedNotice : t.recordings.deleteFailedNotice,
-      );
+      if (!deleted) showNotice(t.recordings.deleteFailedNotice);
+      else showNotice(inGallery ? t.recordings.deletedKeptInGallery : t.recordings.deletedNotice);
     },
-    [
-      recorder,
-      showNotice,
-      t.recordings.deleteFailedNotice,
-      t.recordings.deletedNotice,
-    ],
+    [recorder, showNotice, t.recordings],
   );
+
+  const handleSaveToGallery = useCallback(
+    async (id: string) => {
+      const saved = await recorder.saveRecordingToGallery(id);
+      showNotice(saved ? t.recordings.gallerySavedNotice : t.recordings.galleryFailedNotice);
+    },
+    [recorder, showNotice, t.recordings],
+  );
+
+  const handleRename = useCallback(
+    async (id: string, title: string) => {
+      const renamed = await recorder.renameRecording(id, title);
+      if (!renamed) showNotice(t.recordings.renameFailedNotice);
+    },
+    [recorder, showNotice, t.recordings],
+  );
+
+  const handleTrim = useCallback(
+    async (id: string, startMs: number, endMs: number) => {
+      const trimmed = await recorder.trimRecording(id, startMs, endMs);
+      showNotice(trimmed ? t.recordings.trimmedNotice : t.recordings.trimFailedNotice);
+      if (trimmed) setSelectedId(null);
+    },
+    [recorder, showNotice, t.recordings],
+  );
+
+  const closePlayback = useCallback(() => setSelectedId(null), []);
 
   const isRecordingActive =
     recorder.state === 'recording' || recorder.state === 'paused';
@@ -153,7 +179,10 @@ export default function App() {
             loadError={recorder.recordingsError}
             onRetryLoad={() => void recorder.refreshRecordings()}
             onGoToRecord={() => setActiveTab('record')}
-            onPlay={(meta) => setSelectedRecording(meta)}
+            onPlay={(meta) => setSelectedId(meta.id)}
+            onSaveToGallery={
+              isAndroidApp ? (id) => void handleSaveToGallery(id) : undefined
+            }
             onShare={(meta) => void handleShareRecording(meta)}
             onDownload={(meta) => void handleDownloadRecording(meta)}
             onDelete={(id) => void handleDeleteRecording(id)}
@@ -184,7 +213,10 @@ export default function App() {
         recording={selectedRecording}
         t={t}
         locale={locale}
-        onClose={() => setSelectedRecording(null)}
+        onClose={closePlayback}
+        onRename={(id, title) => void handleRename(id, title)}
+        onTrim={isAndroidApp ? handleTrim : undefined}
+        onSaveToGallery={isAndroidApp ? (id) => void handleSaveToGallery(id) : undefined}
         onLoadUrl={recorder.loadRecordingObjectUrl}
         onShare={(meta) => void handleShareRecording(meta)}
         onDownload={(meta) => void handleDownloadRecording(meta)}

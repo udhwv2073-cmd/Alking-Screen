@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">Alking Screen</string>
     <string name="title_activity_main">Alking Screen</string>
+    <string name="tile_record">Record screen</string>
     <string name="package_name">com.alking.cameraai</string>
     <string name="custom_url_scheme">com.alking.cameraai</string>
 </resources>

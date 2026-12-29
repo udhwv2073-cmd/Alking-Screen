@@ -16,6 +16,7 @@ import {
   estimateLocalStorage,
   getLocalRecordingBlob,
   listLocalRecordings,
+  renameLocalRecording,
   saveRecordingLocally,
 } from './recordingsStore';
 import {
@@ -43,6 +44,7 @@ import { WebScreenRecorderEngine } from './webScreenRecorderEngine';
 
 const SETTINGS_STORAGE_KEY = 'alking_screen_recorder_settings';
 const MAX_EVENTS = 24;
+const MAX_TITLE_CHARS = 80;
 
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString([], {
@@ -117,6 +119,7 @@ export function useScreenRecorder() {
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const snapshotRef = useRef<RecorderStateSnapshot>(initialRecorderSnapshot);
   const countdownTimerRef = useRef<number | null>(null);
+  const abortCountdownRef = useRef<(() => void) | null>(null);
   const elapsedTimerRef = useRef<number | null>(null);
   const startInFlightRef = useRef(false);
   const stopInFlightRef = useRef(false);
@@ -201,7 +204,12 @@ export function useScreenRecorder() {
       nextState: string | undefined,
       nextElapsedMs: number | undefined,
       nextBytes: number | undefined,
+      hasMic: boolean | undefined,
+      hasInternal: boolean | undefined,
     ) => {
+      if (typeof hasMic === 'boolean' && (nextState === 'recording' || nextState === 'paused')) {
+        setActiveAudioStatus({ hasMic, hasInternal: hasInternal === true });
+      }
       if (typeof nextElapsedMs === 'number' && Number.isFinite(nextElapsedMs)) {
         setElapsedMs(Math.max(0, nextElapsedMs));
       }
@@ -220,8 +228,11 @@ export function useScreenRecorder() {
           dispatch({ type: 'UPDATE_BYTES', bytes: nextBytes });
         }
       } else if (nextState === 'paused') {
-        if (currentState === 'recording') {
-          dispatch({ type: 'PAUSE', nowMs: Date.now() });
+        if (currentState !== 'paused') {
+          // After Activity recreation the UI is idle; START_RECORDING is a no-op if already active.
+          const nowMs = Date.now();
+          dispatch({ type: 'START_RECORDING', nowMs: nowMs - Math.max(0, nextElapsedMs || 0) });
+          dispatch({ type: 'PAUSE', nowMs });
         }
         if (typeof nextBytes === 'number' && Number.isFinite(nextBytes)) {
           dispatch({ type: 'UPDATE_BYTES', bytes: nextBytes });
@@ -307,6 +318,8 @@ export function useScreenRecorder() {
             nativeCaps.activeState,
             nativeCaps.elapsedMs,
             nativeCaps.recordedBytes,
+            nativeCaps.hasMicrophone,
+            nativeCaps.hasInternalAudio,
           );
         }
         return;
@@ -372,6 +385,8 @@ export function useScreenRecorder() {
             payload.state,
             payload.elapsedMs,
             payload.recordedBytes,
+            payload.hasMicrophone,
+            payload.hasInternalAudio,
           );
         }),
       );
@@ -394,12 +409,32 @@ export function useScreenRecorder() {
         plugin.addListener?.('interruption', (payload) => {
           if (disposed) return;
           appendEvent('interruption', payload.reason);
+          // The service failed before capture began, so no later event leaves this state.
+          if (snapshotRef.current.state === 'requesting_consent') {
+            dispatch({
+              type: 'FAIL',
+              error: mapRecorderError({ code: 'interrupted', message: payload.reason }),
+            });
+          }
         }),
       );
       void addSafe(
         plugin.addListener?.('audioWarning', (payload) => {
           if (disposed) return;
           appendEvent('audio', payload.message);
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('gallerySaved', (payload) => {
+          if (disposed) return;
+          appendEvent(
+            payload.saved ? 'storage' : 'error',
+            payload.saved
+              ? 'Saved recording to the gallery'
+              : 'Could not save to the gallery; the recording is still in the app.',
+          );
+          void refreshRecordings();
+          void refreshStorageAndCapabilities();
         }),
       );
       void addSafe(
@@ -414,6 +449,8 @@ export function useScreenRecorder() {
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         void refreshStorageAndCapabilities();
+        // The Quick Settings tile can finish a recording while the app is in the background.
+        if (bridge.detected) void refreshRecordings();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -461,6 +498,7 @@ export function useScreenRecorder() {
   }, [
     appendEvent,
     clearTimers,
+    dispatch,
     markRecentlyCompleted,
     refreshRecordings,
     refreshStorageAndCapabilities,
@@ -473,6 +511,9 @@ export function useScreenRecorder() {
     } catch {
       // Ignore storage errors in private sandboxes.
     }
+    void detectNativeRecorderBridge()
+      .plugin?.saveSettings?.(settings)
+      .catch(() => {});
   }, [settings]);
 
   const stopRecording = useCallback(async () => {
@@ -590,6 +631,30 @@ export function useScreenRecorder() {
     refreshStorageAndCapabilities,
   ]);
 
+  const runCountdown = useCallback(
+    (seconds: number) =>
+      new Promise<void>((resolve, reject) => {
+        clearCountdownTimer();
+        let remaining = seconds;
+        setCountdownRemaining(remaining);
+        dispatch({ type: 'START_COUNTDOWN' });
+        abortCountdownRef.current = () => {
+          const err = new Error('Countdown cancelled.');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        countdownTimerRef.current = window.setInterval(() => {
+          remaining -= 1;
+          setCountdownRemaining(Math.max(0, remaining));
+          if (remaining <= 0) {
+            clearCountdownTimer();
+            resolve();
+          }
+        }, 1000);
+      }),
+    [clearCountdownTimer, dispatch],
+  );
+
   const launchCapture = useCallback(async () => {
     if (startInFlightRef.current) return;
     const currentState = snapshotRef.current.state;
@@ -615,14 +680,19 @@ export function useScreenRecorder() {
             ? settings.includeInternalAudio
             : false,
         };
-        if (settings.includeMicrophone) {
+        // Android guards device-audio capture with the same permission as the microphone.
+        if (effectiveSettings.includeMicrophone || effectiveSettings.includeInternalAudio) {
           const perm = await bridge.plugin.requestMicrophonePermission();
           if (!perm.granted) {
             appendEvent(
               'audio',
-              'Microphone permission denied; continuing with video only.',
+              'Audio permission denied; continuing with video only.',
             );
-            effectiveSettings = { ...effectiveSettings, includeMicrophone: false };
+            effectiveSettings = {
+              ...effectiveSettings,
+              includeMicrophone: false,
+              includeInternalAudio: false,
+            };
           }
         }
         await bridge.plugin.startRecording(effectiveSettings);
@@ -647,6 +717,10 @@ export function useScreenRecorder() {
 
     try {
       await engine.start(settings, {
+        beforeRecord:
+          settings.countdownSeconds > 0
+            ? () => runCountdown(settings.countdownSeconds)
+            : undefined,
         onChunkSize: (totalBytes) => {
           dispatch({ type: 'UPDATE_BYTES', bytes: totalBytes });
         },
@@ -679,12 +753,21 @@ export function useScreenRecorder() {
           );
           clearElapsedTimer();
           elapsedTimerRef.current = window.setInterval(() => {
-            setElapsedMs(computeElapsedDurationMs(snapshotRef.current, Date.now()));
+            const elapsed = computeElapsedDurationMs(snapshotRef.current, Date.now());
+            setElapsedMs(elapsed);
+            const limitMs = settings.maxDurationMinutes * 60_000;
+            if (limitMs > 0 && elapsed >= limitMs) {
+              appendEvent('interruption', 'Maximum recording duration reached.');
+              void stopRecording();
+            }
           }, 250);
         },
       });
     } catch (err) {
-      clearElapsedTimer();
+      clearTimers();
+      setCountdownRemaining(0);
+      // cancelCountdown() already returned the UI to idle.
+      if (snapshotRef.current.state === 'idle') return;
       const mapped = mapRecorderError(err);
       dispatch({ type: 'FAIL', error: mapped });
       appendEvent('error', `${mapped.code}: ${mapped.message}`);
@@ -695,7 +778,9 @@ export function useScreenRecorder() {
     appendEvent,
     capabilities.supportsInternalAudio,
     clearElapsedTimer,
+    clearTimers,
     dispatch,
+    runCountdown,
     settings,
     stopRecording,
   ]);
@@ -729,32 +814,20 @@ export function useScreenRecorder() {
       return;
     }
 
-    clearCountdownTimer();
-    if (settings.countdownSeconds <= 0) {
+    // On web the browser prompt must open within the click, so launchCapture counts down after it.
+    if (settings.countdownSeconds <= 0 || !capabilities.nativeBridgeDetected) {
       void launchCapture();
       return;
     }
-
-    let remaining = settings.countdownSeconds;
-    setCountdownRemaining(remaining);
-    dispatch({ type: 'START_COUNTDOWN' });
-    countdownTimerRef.current = window.setInterval(() => {
-      remaining -= 1;
-      if (remaining <= 0) {
-        clearCountdownTimer();
-        setCountdownRemaining(0);
-        void launchCapture();
-      } else {
-        setCountdownRemaining(remaining);
-      }
-    }, 1000);
+    void runCountdown(settings.countdownSeconds).then(launchCapture, () => {});
   }, [
     capabilities.isSecureContext,
+    capabilities.nativeBridgeDetected,
     capabilities.supportsScreenCapture,
-    clearCountdownTimer,
     dismissCompletedNotice,
     dispatch,
     launchCapture,
+    runCountdown,
     settings.countdownSeconds,
   ]);
 
@@ -762,6 +835,7 @@ export function useScreenRecorder() {
     clearCountdownTimer();
     setCountdownRemaining(0);
     dispatch({ type: 'CANCEL_COUNTDOWN' });
+    abortCountdownRef.current?.();
     appendEvent('state', 'Countdown cancelled');
   }, [appendEvent, clearCountdownTimer, dispatch]);
 
@@ -869,6 +943,58 @@ export function useScreenRecorder() {
     [appendEvent, downloadRecording],
   );
 
+  /** Runs one library change, refreshes the list, and reports failure to the session log. */
+  const mutateLibrary = useCallback(
+    async (action: () => Promise<unknown>): Promise<boolean> => {
+      try {
+        await action();
+        await refreshRecordings();
+        await refreshStorageAndCapabilities();
+        return true;
+      } catch (err) {
+        appendEvent('error', mapRecorderError(err).message);
+        return false;
+      }
+    },
+    [appendEvent, refreshRecordings, refreshStorageAndCapabilities],
+  );
+
+  const renameRecording = useCallback(
+    (id: string, rawTitle: string) =>
+      mutateLibrary(async () => {
+        const title = rawTitle.trim().slice(0, MAX_TITLE_CHARS);
+        if (!title) throw new Error('A title is required.');
+        const bridge = detectNativeRecorderBridge();
+        if (!bridge.detected) return renameLocalRecording(id, title);
+        if (!bridge.plugin?.renameRecording) throw new Error('Renaming is unavailable.');
+        return bridge.plugin.renameRecording({ id, title });
+      }),
+    [mutateLibrary],
+  );
+
+  const saveRecordingToGallery = useCallback(
+    (id: string) =>
+      mutateLibrary(async () => {
+        const res = await detectNativeRecorderBridge().plugin?.saveToGallery?.({ id });
+        if (!res?.saved) throw new Error('Unable to save to the gallery.');
+      }),
+    [mutateLibrary],
+  );
+
+  const trimRecording = useCallback(
+    (id: string, startMs: number, endMs: number) =>
+      mutateLibrary(async () => {
+        const plugin = detectNativeRecorderBridge().plugin;
+        if (!plugin?.trimRecording) throw new Error('Trimming is unavailable.');
+        await plugin.trimRecording({
+          id,
+          startMs: Math.round(startMs),
+          endMs: Math.round(endMs),
+        });
+      }),
+    [mutateLibrary],
+  );
+
   const deleteRecording = useCallback(
     async (id: string): Promise<boolean> => {
       if (!id || typeof id !== 'string') {
@@ -935,6 +1061,9 @@ export function useScreenRecorder() {
     downloadRecording,
     shareRecording,
     deleteRecording,
+    renameRecording,
+    saveRecordingToGallery,
+    trimRecording,
     refreshRecordings,
     dismissCompletedNotice,
     refreshStorageAndCapabilities,

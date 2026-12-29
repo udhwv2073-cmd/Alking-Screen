@@ -42,6 +42,10 @@ export interface TranslationDictionary {
     openSettings: string;
     viewRecordings: string;
     startFirstRecording: string;
+    rename: string;
+    save: string;
+    saveToGallery: string;
+    trim: string;
   };
   states: Record<ScreenRecorderState, string>;
   home: {
@@ -75,6 +79,7 @@ export interface TranslationDictionary {
     audioInternal: string;
     audioBoth: string;
     audioRecorded: string;
+    remainingTimeLabel: string;
   };
   recordings: {
     title: string;
@@ -98,6 +103,25 @@ export interface TranslationDictionary {
     metaDate: string;
     portrait: string;
     landscape: string;
+    searchLabel: string;
+    noMatches: string;
+    sortLabel: string;
+    sortNewest: string;
+    sortOldest: string;
+    sortLargest: string;
+    sortName: string;
+    inGallery: string;
+    gallerySavedNotice: string;
+    galleryFailedNotice: string;
+    deletedKeptInGallery: string;
+    renameFailedNotice: string;
+    trimStart: string;
+    trimEnd: string;
+    trimHint: string;
+    trimSave: string;
+    trimming: string;
+    trimmedNotice: string;
+    trimFailedNotice: string;
   };
   settings: {
     title: string;
@@ -137,6 +161,12 @@ export interface TranslationDictionary {
     appVersionLabel: string;
     companyLabel: string;
     privacyNote: string;
+    maxDuration: string;
+    minutesSuffix: string;
+    saveToGallery: string;
+    saveToGalleryDesc: string;
+    deleteAppCopy: string;
+    deleteAppCopyDesc: string;
   };
 }
 
@@ -168,6 +198,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       openSettings: 'Video & audio settings',
       viewRecordings: 'Open library',
       startFirstRecording: 'Go to recorder',
+      rename: 'Rename',
+      save: 'Save',
+      saveToGallery: 'Save to gallery',
+      trim: 'Trim',
     },
     states: {
       idle: 'Ready to record',
@@ -209,12 +243,13 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       micOn: 'On',
       micOff: 'Off',
       androidInternalNote:
-        'Android internal audio is unavailable in this build and remains off.',
+        'Device audio needs Android 10 or newer, so it stays off here.',
       audioNone: 'Muted',
       audioMic: 'Mic',
       audioInternal: 'System',
       audioBoth: 'System + Mic',
       audioRecorded: 'Audio',
+      remainingTimeLabel: 'of recording',
     },
     recordings: {
       title: 'Recordings',
@@ -239,6 +274,25 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       metaDate: 'Recorded',
       portrait: 'Portrait',
       landscape: 'Landscape',
+      searchLabel: 'Search recordings',
+      noMatches: 'No recordings match your search.',
+      sortLabel: 'Sort by',
+      sortNewest: 'Newest',
+      sortOldest: 'Oldest',
+      sortLargest: 'Largest',
+      sortName: 'Name',
+      inGallery: 'In gallery',
+      gallerySavedNotice: 'Saved to the gallery (Movies/Alking Screen).',
+      galleryFailedNotice: 'Could not save to the gallery. Check free space and permission.',
+      deletedKeptInGallery: 'Removed from the app. The gallery copy remains.',
+      renameFailedNotice: 'Unable to rename recording.',
+      trimStart: 'Start',
+      trimEnd: 'End',
+      trimHint: 'Saved as a new clip; the original stays. The cut may begin about a second earlier.',
+      trimSave: 'Save clip',
+      trimming: 'Trimming…',
+      trimmedNotice: 'Trimmed clip saved.',
+      trimFailedNotice: 'Unable to trim this recording.',
     },
     settings: {
       title: 'Settings',
@@ -261,7 +315,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       internalAudioDesc:
         'Captured only where the OS and source app allow it. Protected content stays muted.',
       androidInternalHint:
-        'Android MediaProjection captures video and optional microphone audio. Internal audio capture is not enabled in this release.',
+        'Requires Android 10 or newer.',
       storageSection: 'Storage & library',
       availableSpaceLabel: 'Available device space',
       libraryUsageLabel: 'Saved clips footprint',
@@ -281,6 +335,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       companyLabel: 'Developer',
       privacyNote:
         'Recording never starts silently. Explicit OS consent is required before every capture, system indicators remain visible, and all videos stay local.',
+      maxDuration: 'Maximum duration',
+      minutesSuffix: 'min',
+      saveToGallery: 'Save to gallery automatically',
+      saveToGalleryDesc: 'Copies each recording to Movies/Alking Screen, where it survives uninstalling. Backup apps such as Google Photos may upload it.',
+      deleteAppCopy: 'Keep only the gallery copy',
+      deleteAppCopyDesc: 'Saves space: once the gallery copy is complete, new recordings disappear from this app.',
     },
   },
   de: {
@@ -310,6 +370,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       openSettings: 'Video- & Audioeinstellungen',
       viewRecordings: 'Mediathek öffnen',
       startFirstRecording: 'Zur Aufnahme',
+      rename: 'Umbenennen',
+      save: 'Sichern',
+      saveToGallery: 'In Galerie speichern',
+      trim: 'Zuschneiden',
     },
     states: {
       idle: 'Bereit zur Aufnahme',
@@ -351,12 +415,13 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       micOn: 'Ein',
       micOff: 'Aus',
       androidInternalNote:
-        'Internes Audio ist unter Android in dieser Version deaktiviert.',
+        'Geräteaudio benötigt Android 10 oder neuer und bleibt hier aus.',
       audioNone: 'Stumm',
       audioMic: 'Mikrofon',
       audioInternal: 'System',
       audioBoth: 'System + Mikro',
       audioRecorded: 'Audio',
+      remainingTimeLabel: 'Aufnahmezeit',
     },
     recordings: {
       title: 'Aufnahmen',
@@ -381,6 +446,25 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       metaDate: 'Aufgenommen',
       portrait: 'Hochformat',
       landscape: 'Querformat',
+      searchLabel: 'Aufnahmen suchen',
+      noMatches: 'Keine passenden Aufnahmen.',
+      sortLabel: 'Sortieren nach',
+      sortNewest: 'Neueste',
+      sortOldest: 'Älteste',
+      sortLargest: 'Größte',
+      sortName: 'Name',
+      inGallery: 'In Galerie',
+      gallerySavedNotice: 'In der Galerie gespeichert (Movies/Alking Screen).',
+      galleryFailedNotice: 'Speichern in der Galerie fehlgeschlagen. Speicherplatz und Berechtigung prüfen.',
+      deletedKeptInGallery: 'Aus der App entfernt. Die Kopie in der Galerie bleibt.',
+      renameFailedNotice: 'Umbenennen fehlgeschlagen.',
+      trimStart: 'Anfang',
+      trimEnd: 'Ende',
+      trimHint: 'Wird als neuer Clip gespeichert, das Original bleibt. Der Schnitt kann etwa eine Sekunde früher beginnen.',
+      trimSave: 'Clip speichern',
+      trimming: 'Wird geschnitten…',
+      trimmedNotice: 'Zugeschnittener Clip gespeichert.',
+      trimFailedNotice: 'Zuschneiden fehlgeschlagen.',
     },
     settings: {
       title: 'Einstellungen',
@@ -403,7 +487,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       internalAudioDesc:
         'Nur verfügbar, wenn Betriebssystem und Quell-App es erlauben. Geschützte Inhalte bleiben stumm.',
       androidInternalHint:
-        'Android MediaProjection erfasst Video und optionales Mikrofon-Audio. Interne Systemaudio-Aufnahme ist in diesem Release deaktiviert.',
+        'Benötigt Android 10 oder neuer.',
       storageSection: 'Speicher & Mediathek',
       availableSpaceLabel: 'Verfügbarer Gerätespeicher',
       libraryUsageLabel: 'Größe gespeicherter Clips',
@@ -423,6 +507,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       companyLabel: 'Entwickler',
       privacyNote:
         'Aufnahmen starten niemals heimlich. Vor jeder Aufnahme ist eine Systemfreigabe nötig, Systemindikatoren bleiben sichtbar und Dateien bleiben lokal.',
+      maxDuration: 'Maximale Dauer',
+      minutesSuffix: 'Min',
+      saveToGallery: 'Automatisch in Galerie speichern',
+      saveToGalleryDesc: 'Kopiert jede Aufnahme nach Movies/Alking Screen, wo sie eine Deinstallation übersteht. Backup-Apps wie Google Fotos können sie hochladen.',
+      deleteAppCopy: 'Nur Galerie-Kopie behalten',
+      deleteAppCopyDesc: 'Spart Speicher: Neue Aufnahmen verschwinden aus der App, sobald die Galerie-Kopie fertig ist.',
     },
   },
   ar: {
@@ -452,6 +542,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       openSettings: 'إعدادات الفيديو والصوت',
       viewRecordings: 'فتح المكتبة',
       startFirstRecording: 'الانتقال للمسجّل',
+      rename: 'إعادة تسمية',
+      save: 'حفظ',
+      saveToGallery: 'حفظ في المعرض',
+      trim: 'قص',
     },
     states: {
       idle: 'جاهز للتسجيل',
@@ -493,12 +587,13 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       micOn: 'مفعّل',
       micOff: 'متوقف',
       androidInternalNote:
-        'الصوت الداخلي على أندرويد غير مفعّل في هذا الإصدار.',
+        'يتطلب صوت الجهاز أندرويد 10 أو أحدث، لذا يبقى متوقفًا هنا.',
       audioNone: 'صامت',
       audioMic: 'الميكروفون',
       audioInternal: 'النظام',
       audioBoth: 'النظام + الميكروفون',
       audioRecorded: 'صوت',
+      remainingTimeLabel: 'تسجيل',
     },
     recordings: {
       title: 'التسجيلات',
@@ -523,6 +618,25 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       metaDate: 'التاريخ',
       portrait: 'عمودي',
       landscape: 'أفقي',
+      searchLabel: 'ابحث في التسجيلات',
+      noMatches: 'لا توجد تسجيلات مطابقة لبحثك.',
+      sortLabel: 'ترتيب حسب',
+      sortNewest: 'الأحدث',
+      sortOldest: 'الأقدم',
+      sortLargest: 'الأكبر حجمًا',
+      sortName: 'الاسم',
+      inGallery: 'في المعرض',
+      gallerySavedNotice: 'تم الحفظ في المعرض، ألبوم Alking Screen.',
+      galleryFailedNotice: 'تعذر الحفظ في المعرض. تحقق من المساحة والإذن.',
+      deletedKeptInGallery: 'حُذف من التطبيق، وبقيت نسخة المعرض.',
+      renameFailedNotice: 'تعذرت إعادة التسمية.',
+      trimStart: 'البداية',
+      trimEnd: 'النهاية',
+      trimHint: 'يُحفظ كمقطع جديد ويبقى الأصل. قد يبدأ المقطع قبل الموضع المحدد بنحو ثانية.',
+      trimSave: 'حفظ المقطع',
+      trimming: 'جاري القص…',
+      trimmedNotice: 'تم حفظ المقطع المقصوص.',
+      trimFailedNotice: 'تعذر قص هذا التسجيل.',
     },
     settings: {
       title: 'الإعدادات',
@@ -545,7 +659,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       internalAudioDesc:
         'يُلتقط فقط عندما يسمح النظام والتطبيق المصدر بذلك. يبقى المحتوى المحمي مكتومًا.',
       androidInternalHint:
-        'يلتقط محرك MediaProjection على أندرويد الفيديو وصوت الميكروفون الاختياري فقط. الصوت الداخلي معطّل في هذا الإصدار.',
+        'يتطلب أندرويد 10 أو أحدث.',
       storageSection: 'التخزين والمكتبة',
       availableSpaceLabel: 'المساحة المتاحة على الجهاز',
       libraryUsageLabel: 'مساحة المقاطع المحفوظة',
@@ -565,6 +679,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       companyLabel: 'المطور',
       privacyNote:
         'لا يبدأ التسجيل أبدًا بشكل خفي. يُطلب إذن صريح من النظام قبل كل تسجيل، وتبقى مؤشرات النظام مرئية والملفات محلية.',
+      maxDuration: 'أقصى مدة للتسجيل',
+      minutesSuffix: 'د',
+      saveToGallery: 'حفظ تلقائي في المعرض',
+      saveToGalleryDesc: 'ينسخ كل تسجيل إلى ألبوم Alking Screen، فيبقى حتى بعد حذف التطبيق. قد ترفعه تطبيقات النسخ الاحتياطي مثل Google Photos.',
+      deleteAppCopy: 'الاحتفاظ بنسخة المعرض فقط',
+      deleteAppCopyDesc: 'يوفر المساحة: بعد اكتمال نسخة المعرض تختفي التسجيلات الجديدة من التطبيق.',
     },
   },
 };

@@ -124,3 +124,12 @@ test('detectNativeRecorderBridge returns non-native web fallback when window is 
     plugin: null,
   });
 });
+
+test('resolveNativePlaybackUri accepts the single-slash file URI emitted by Android File.toURI()', () => {
+  assert.equal(
+    resolveNativePlaybackUri('file:/storage/emulated/0/AlkingRecordings/rec_1.mp4', {
+      convertFileSrc: (p) => p.replace('file://', 'https://localhost/_capacitor_file_'),
+    }),
+    'https://localhost/_capacitor_file_/storage/emulated/0/AlkingRecordings/rec_1.mp4',
+  );
+});

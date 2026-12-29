@@ -30,6 +30,7 @@ export interface NativeRecordingFile {
   audioSource?: AudioSourceKind;
   createdAt: number;
   thumbnailDataUrl?: string;
+  savedToGallery?: boolean;
 }
 
 export interface PluginListenerHandle {
@@ -46,6 +47,8 @@ export interface AlkingScreenRecorderNativePlugin {
     activeState?: ScreenRecorderState;
     elapsedMs?: number;
     recordedBytes?: number;
+    hasMicrophone?: boolean;
+    hasInternalAudio?: boolean;
   }>;
   requestMicrophonePermission(): Promise<{ granted: boolean }>;
   startRecording(options: ScreenRecorderSettings): Promise<{ started: boolean }>;
@@ -55,12 +58,27 @@ export interface AlkingScreenRecorderNativePlugin {
   listRecordings(): Promise<{ files: NativeRecordingFile[] }>;
   deleteRecording(options: { id: string }): Promise<{ deleted: boolean }>;
   shareRecording(options: { id: string }): Promise<{ shared: boolean }>;
+  // Android only; the iOS reference plugin does not implement these.
+  saveSettings?(settings: ScreenRecorderSettings): Promise<void>;
+  saveToGallery?(options: { id: string }): Promise<{ saved: boolean }>;
+  renameRecording?(options: { id: string; title: string }): Promise<{ title: string }>;
+  trimRecording?(options: {
+    id: string;
+    startMs: number;
+    endMs: number;
+  }): Promise<{ file: NativeRecordingFile }>;
+  addListener?(
+    eventName: 'gallerySaved',
+    listener: (payload: { id: string; saved: boolean; appCopyDeleted: boolean }) => void,
+  ): Promise<PluginListenerHandle>;
   addListener?(
     eventName: 'stateChange',
     listener: (payload: {
       state: ScreenRecorderState;
       elapsedMs: number;
       recordedBytes: number;
+      hasMicrophone?: boolean;
+      hasInternalAudio?: boolean;
     }) => void,
   ): Promise<PluginListenerHandle>;
   addListener?(
@@ -134,7 +152,8 @@ export function resolveNativePlaybackUri(
   capacitorOverride?: CapacitorWindowLike['Capacitor'],
 ): string | null {
   if (typeof nativeUri !== 'string') return null;
-  const trimmed = nativeUri.trim();
+  // Android's File.toURI() emits `file:/path`; convertFileSrc only understands `file:///path`.
+  const trimmed = nativeUri.trim().replace(/^file:\/(?!\/)/i, 'file:///');
   if (!trimmed) return null;
 
   const lower = trimmed.toLowerCase();
