@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo-source.png" alt="Alking Screen — Record · Edit · Create" width="420" />
+</p>
+
 # Alking Screen
 
 Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
@@ -76,6 +80,10 @@ Key directories:
 - `native/android/`: Canonical Android plugin, foreground service, manifest snippet, and `file_paths.xml`.
 - `native/ios/`: Preserved ReplayKit / Broadcast Extension reference sources (out of scope for Phase 2.1.2).
 - `server/` & `server.ts`: Hardened Express API server, background single-node job queue, and Vite middleware host.
+- `assets/`: Source brand logo (`logo-source.png`) and master icon (`icon-master-1024.png`).
+- `public/`: Web favicons and app icons linked from `index.html`.
+- `scripts/generate-icons.py`: Regenerates Android icons, splash screens, and web icons from the source logo.
+- `docs/`: Architecture notes (`SCREEN_RECORDER_ARCHITECTURE.md`).
 
 ---
 
@@ -87,6 +95,7 @@ Key directories:
   - JDK `21`
   - Android Studio / Android SDK Platform `35` (`minSdk 23`, `targetSdk 35`)
   - Physical Android device (Android 6.0+ / recommended Android 10+) for full `MediaProjection` capture and hardware encoder validation
+- **Icon Regeneration (Optional)**: Python 3 with Pillow and NumPy (`python scripts/generate-icons.py`)
 
 ---
 
@@ -257,6 +266,8 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 ## 16. Branding & App Icon
 
 The Alking Screen brand logo is stored in `assets/logo-source.png` (1254×1254: emblem + wordmark "Alking Screen · Record · Edit · Create"). The launcher icon uses the emblem from that logo (record screen + film strip + play button + scissors on a deep navy background).
+
+<img src="assets/logo-source.png" alt="Alking Screen logo" width="360" />
 
 ![Alking Screen icon](assets/icon-master-1024.png)
 
