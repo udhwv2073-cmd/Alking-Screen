@@ -16,8 +16,9 @@ import {
   estimateLocalStorage,
   getLocalRecordingBlob,
   listLocalRecordings,
-  renameLocalRecording,
+  listLocalTrash,
   saveRecordingLocally,
+  updateLocalRecording,
 } from './recordingsStore';
 import {
   computeElapsedDurationMs,
@@ -134,6 +135,7 @@ export function useScreenRecorder() {
   const [countdownRemaining, setCountdownRemaining] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [recordings, setRecordings] = useState<RecordingMetadata[]>([]);
+  const [trash, setTrash] = useState<RecordingMetadata[]>([]);
   const [isLoadingRecordings, setIsLoadingRecordings] = useState(true);
   const [recordingsError, setRecordingsError] = useState<string | null>(null);
   const [recentlyCompletedRecording, setRecentlyCompletedRecording] =
@@ -251,7 +253,26 @@ export function useScreenRecorder() {
     [dispatch],
   );
 
+  const refreshTrash = useCallback(async () => {
+    const bridge = detectNativeRecorderBridge();
+    try {
+      if (!bridge.detected) {
+        setTrash(await listLocalTrash());
+        return;
+      }
+      const res = await bridge.plugin?.listTrash?.();
+      setTrash(
+        (res?.files ?? [])
+          .map((file) => normalizeNativeRecordingFile(file, bridge.engine!))
+          .filter((item): item is RecordingMetadata => item !== null),
+      );
+    } catch (err) {
+      appendEvent('storage', mapRecorderError(err).message);
+    }
+  }, [appendEvent]);
+
   const refreshRecordings = useCallback(async () => {
+    void refreshTrash();
     setIsLoadingRecordings(true);
     setRecordingsError(null);
     const bridge = detectNativeRecorderBridge();
@@ -285,7 +306,7 @@ export function useScreenRecorder() {
     } finally {
       setIsLoadingRecordings(false);
     }
-  }, [appendEvent]);
+  }, [appendEvent, refreshTrash]);
 
   const refreshStorageAndCapabilities = useCallback(async () => {
     const nativeBridge = detectNativeRecorderBridge();
@@ -965,11 +986,58 @@ export function useScreenRecorder() {
         const title = rawTitle.trim().slice(0, MAX_TITLE_CHARS);
         if (!title) throw new Error('A title is required.');
         const bridge = detectNativeRecorderBridge();
-        if (!bridge.detected) return renameLocalRecording(id, title);
+        if (!bridge.detected) return updateLocalRecording(id, { title });
         if (!bridge.plugin?.renameRecording) throw new Error('Renaming is unavailable.');
         return bridge.plugin.renameRecording({ id, title });
       }),
     [mutateLibrary],
+  );
+
+  const restoreRecording = useCallback(
+    (id: string) =>
+      mutateLibrary(async () => {
+        const bridge = detectNativeRecorderBridge();
+        if (!bridge.detected) return updateLocalRecording(id, { deletedAt: undefined });
+        const res = await bridge.plugin?.restoreRecording?.({ id });
+        if (!res?.restored) throw new Error('Unable to restore the recording.');
+      }),
+    [mutateLibrary],
+  );
+
+  const purgeRecording = useCallback(
+    (id: string) =>
+      mutateLibrary(async () => {
+        const bridge = detectNativeRecorderBridge();
+        if (!bridge.detected) return deleteLocalRecording(id);
+        const res = await bridge.plugin?.purgeRecording?.({ id });
+        if (!res?.purged) throw new Error('Unable to delete the recording file.');
+      }),
+    [mutateLibrary],
+  );
+
+  /** Turns floating controls on only after Android grants "display over other apps". */
+  const setFloatingControls = useCallback(
+    async (enabled: boolean): Promise<boolean> => {
+      if (enabled) {
+        const res = await detectNativeRecorderBridge()
+          .plugin?.requestOverlayPermission?.()
+          .catch(() => null);
+        if (!res?.granted) return false;
+      }
+      updateSettings({ floatingControls: enabled });
+      return true;
+    },
+    [updateSettings],
+  );
+
+  const authenticate = useCallback(
+    async (title: string): Promise<{ available: boolean; success: boolean }> => {
+      const res = await detectNativeRecorderBridge()
+        .plugin?.authenticate?.({ title })
+        .catch(() => null);
+      return res ?? { available: false, success: false };
+    },
+    [],
   );
 
   const saveRecordingToGallery = useCallback(
@@ -1012,7 +1080,7 @@ export function useScreenRecorder() {
           }
           await refreshRecordings();
           await refreshStorageAndCapabilities();
-          appendEvent('storage', 'Deleted recording');
+          appendEvent('storage', 'Moved recording to the trash');
           return true;
         } catch (err) {
           const mapped = mapRecorderError(err);
@@ -1022,10 +1090,10 @@ export function useScreenRecorder() {
       }
 
       try {
-        await deleteLocalRecording(id);
+        await updateLocalRecording(id, { deletedAt: Date.now() });
         await refreshRecordings();
         await refreshStorageAndCapabilities();
-        appendEvent('storage', 'Deleted recording from local storage');
+        appendEvent('storage', 'Moved recording to the trash');
         return true;
       } catch (err) {
         const mapped = mapRecorderError(err);
@@ -1046,6 +1114,7 @@ export function useScreenRecorder() {
     settings,
     capabilities,
     recordings,
+    trash,
     isLoadingRecordings,
     recordingsError,
     recentlyCompletedRecording,
@@ -1062,6 +1131,10 @@ export function useScreenRecorder() {
     shareRecording,
     deleteRecording,
     renameRecording,
+    restoreRecording,
+    purgeRecording,
+    setFloatingControls,
+    authenticate,
     saveRecordingToGallery,
     trimRecording,
     refreshRecordings,

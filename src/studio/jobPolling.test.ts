@@ -21,6 +21,13 @@ function makeJob(overrides: Partial<ClientJobRecord> = {}): ClientJobRecord {
   };
 }
 
+async function waitUntil(condition: () => boolean, timeoutMs = 3000) {
+  const start = Date.now();
+  while (!condition() && Date.now() - start < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 test('job polling starts on startJob(), stops on terminal state, and restarts on retry()', async () => {
   let statusSequence: ClientJobRecord[] = [
     makeJob({ id: 'job-a', status: 'running', progress: 40, attempts: 1 }),
@@ -51,7 +58,7 @@ test('job polling starts on startJob(), stops on terminal state, and restarts on
   assert.equal(controller.getSnapshot().polling, true);
 
   // Wait for polling to reach terminal 'failed' state.
-  await new Promise((r) => setTimeout(r, 120));
+  await waitUntil(() => !controller.getSnapshot().polling);
   assert.equal(controller.getSnapshot().job?.status, 'failed');
   assert.equal(controller.getSnapshot().polling, false);
   const callsBeforeRetry = getCalls;
@@ -65,7 +72,7 @@ test('job polling starts on startJob(), stops on terminal state, and restarts on
   assert.equal(retried?.status, 'queued');
   assert.equal(controller.getSnapshot().polling, true);
 
-  await new Promise((r) => setTimeout(r, 130));
+  await waitUntil(() => !controller.getSnapshot().polling);
   assert.equal(controller.getSnapshot().job?.status, 'succeeded');
   assert.equal(controller.getSnapshot().polling, false);
   assert.ok(getCalls > callsBeforeRetry);

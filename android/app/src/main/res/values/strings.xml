@@ -5,4 +5,9 @@
     <string name="tile_record">Record screen</string>
     <string name="package_name">com.alking.cameraai</string>
     <string name="custom_url_scheme">com.alking.cameraai</string>
+    <string name="control_move">Move controls</string>
+    <string name="control_pause">Pause</string>
+    <string name="control_resume">Resume</string>
+    <string name="control_draw">Draw on screen</string>
+    <string name="control_stop">Stop recording</string>
 </resources>

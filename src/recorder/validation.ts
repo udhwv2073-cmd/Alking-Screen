@@ -75,6 +75,8 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
       ? obj.keepAppCopy
       : DEFAULT_RECORDER_SETTINGS.keepAppCopy;
 
+  const optIn = (value: unknown) => value === true;
+
   return {
     resolution,
     fps,
@@ -85,6 +87,10 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
     maxDurationMinutes,
     saveToGallery,
     keepAppCopy,
+    stopOnShake: optIn(obj.stopOnShake),
+    stopOnScreenOff: optIn(obj.stopOnScreenOff),
+    floatingControls: optIn(obj.floatingControls),
+    lockLibrary: optIn(obj.lockLibrary),
   };
 }
 
@@ -184,6 +190,7 @@ export function normalizeNativeRecordingFile(
         : undefined,
     nativeUri: file.uri,
     savedToGallery: file.savedToGallery === true,
+    deletedAt: typeof file.deletedAt === 'number' ? file.deletedAt : undefined,
   };
 }
 

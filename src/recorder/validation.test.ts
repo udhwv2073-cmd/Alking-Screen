@@ -95,6 +95,8 @@ test('sanitizeRecorderSettings validates persisted preferences per field', () =>
     maxDurationMinutes: 7,
     saveToGallery: false,
     keepAppCopy: 'no',
+    stopOnShake: true,
+    lockLibrary: 'yes',
   });
   assert.equal(sanitized.resolution, '1440p');
   assert.equal(sanitized.fps, DEFAULT_RECORDER_SETTINGS.fps);
@@ -104,6 +106,8 @@ test('sanitizeRecorderSettings validates persisted preferences per field', () =>
   assert.equal(sanitized.includeInternalAudio, DEFAULT_RECORDER_SETTINGS.includeInternalAudio);
   assert.equal(sanitized.maxDurationMinutes, 0);
   assert.equal(sanitized.saveToGallery, false);
+  assert.equal(sanitized.stopOnShake, true);
+  assert.equal(sanitized.lockLibrary, false);
   // Deleting the app copy must never be switched on by a corrupt value.
   assert.equal(sanitized.keepAppCopy, true);
 });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { BottomNav, type AppTab } from './components/BottomNav';
 import { PhaseNotice } from './components/PhaseNotice';
 import { RecorderHomeScreen } from './components/RecorderHomeScreen';
@@ -52,6 +53,21 @@ export default function App() {
     }
   }, [locale, localeConfig]);
 
+  // Android's credential screen also hides the WebView, so it must not count as leaving the app.
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const authenticatingRef = useRef(false);
+  const libraryLocked = isAndroidApp && recorder.settings.lockLibrary && !isUnlocked;
+
+  useEffect(() => {
+    const relock = () => {
+      if (document.visibilityState === 'hidden' && !authenticatingRef.current) {
+        setIsUnlocked(false);
+      }
+    };
+    document.addEventListener('visibilitychange', relock);
+    return () => document.removeEventListener('visibilitychange', relock);
+  }, []);
+
   const showNotice = useCallback((message: string) => {
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
@@ -98,6 +114,26 @@ export default function App() {
     },
     [recorder, showNotice, t.recordings],
   );
+
+  const confirmIdentity = useCallback(async () => {
+    if (authenticatingRef.current) return false;
+    authenticatingRef.current = true;
+    const result = await recorder.authenticate(t.recordings.unlockTitle);
+    authenticatingRef.current = false;
+    if (!result.available) showNotice(t.settings.lockUnavailable);
+    return result.success;
+  }, [recorder, showNotice, t]);
+
+  const handleToggleLibraryLock = useCallback(async () => {
+    if (!(await confirmIdentity())) return;
+    setIsUnlocked(true);
+    recorder.updateSettings({ lockLibrary: !recorder.settings.lockLibrary });
+  }, [confirmIdentity, recorder]);
+
+  const handleToggleFloatingControls = useCallback(async () => {
+    const ok = await recorder.setFloatingControls(!recorder.settings.floatingControls);
+    if (!ok) showNotice(t.settings.overlayDenied);
+  }, [recorder, showNotice, t.settings.overlayDenied]);
 
   const handleSaveToGallery = useCallback(
     async (id: string) => {
@@ -170,11 +206,28 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'recordings' && (
+        {activeTab === 'recordings' && libraryLocked && (
+          <main className="mx-auto flex min-h-full w-full max-w-md flex-col items-center justify-center px-6 text-center">
+            <Lock className="h-8 w-8 text-[#E5A93C]" strokeWidth={1.65} />
+            <h1 className="mt-4 text-lg font-semibold">{t.recordings.unlockTitle}</h1>
+            <button
+              type="button"
+              onClick={() => void confirmIdentity().then((ok) => ok && setIsUnlocked(true))}
+              className="mt-6 min-h-[44px] rounded-xl bg-[#F4F5F7] px-6 text-sm font-semibold text-[#06070B]"
+            >
+              {t.actions.unlock}
+            </button>
+          </main>
+        )}
+
+        {activeTab === 'recordings' && !libraryLocked && (
           <RecordingsScreen
             t={t}
             locale={locale}
             recordings={recorder.recordings}
+            trash={recorder.trash}
+            onRestore={(id) => void recorder.restoreRecording(id)}
+            onPurge={(id) => void recorder.purgeRecording(id)}
             isLoading={recorder.isLoadingRecordings}
             loadError={recorder.recordingsError}
             onRetryLoad={() => void recorder.refreshRecordings()}
@@ -197,6 +250,8 @@ export default function App() {
             recordings={recorder.recordings}
             events={recorder.events}
             onUpdateSettings={recorder.updateSettings}
+            onToggleFloatingControls={() => void handleToggleFloatingControls()}
+            onToggleLibraryLock={() => void handleToggleLibraryLock()}
           />
         )}
       </div>
@@ -210,7 +265,7 @@ export default function App() {
       />
 
       <RecordingsPlaybackModal
-        recording={selectedRecording}
+        recording={libraryLocked ? null : selectedRecording}
         t={t}
         locale={locale}
         onClose={closePlayback}

@@ -2,6 +2,7 @@ package com.alking.cameraai.recorder
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -10,10 +11,12 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.provider.Settings
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -134,6 +137,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
         private const val MAX_THUMBNAIL_BASE64_CHARS = 48_000
         private const val MAX_TITLE_CHARS = 80
         private const val MIN_TRIM_MS = 500L
+        private const val TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
     }
 
     private val startLock = Any()
@@ -229,6 +233,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("supportsPauseResume", Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
             put("supportsInternalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("availableStorageBytes", availableBytes)
+            put("canDrawOverlays", Settings.canDrawOverlays(context))
             put("activeState", snapshot.state)
             put("elapsedMs", snapshot.elapsedMs)
             put("recordedBytes", snapshot.recordedBytes)
@@ -365,8 +370,12 @@ class AlkingScreenRecorderPlugin : Plugin() {
         }
     }
 
-    private fun withRecordingFile(call: PluginCall, action: (File) -> Unit) {
-        val file = resolveRecordingFile(call.getString("id"))
+    private fun withRecordingFile(
+        call: PluginCall,
+        directory: File = getRecordingsDirectory(),
+        action: (File) -> Unit
+    ) {
+        val file = RecordingPathValidator.resolveRecordingFileInDir(directory, call.getString("id"))
         if (file == null || !file.isFile) {
             call.reject("Invalid recording identifier.", "invalid_recording_id")
             return
@@ -564,19 +573,103 @@ class AlkingScreenRecorderPlugin : Plugin() {
         }
     }
 
+    /** Moves the recording to the trash, where it stays restorable for 30 days. */
     @PluginMethod
-    fun deleteRecording(call: PluginCall) {
-        val rawId = call.getString("id")
-        val target = resolveRecordingFile(rawId)
-            ?: return call.reject("Invalid recording identifier.", "invalid_recording_id")
-
-        return try {
-            val deleted = target.exists() && target.isFile && target.delete()
-            if (deleted) RecorderStore.remove(context, target.nameWithoutExtension)
-            call.resolve(JSObject().put("deleted", deleted))
-        } catch (_: Exception) {
-            call.reject("Unable to delete the recording file.", "delete_failed")
+    fun deleteRecording(call: PluginCall) = withRecordingFile(call) { file ->
+        val moved = file.renameTo(File(getTrashDirectory(), file.name))
+        if (moved) {
+            RecorderStore.update(
+                context, file.nameWithoutExtension, "deletedAt", System.currentTimeMillis().toString()
+            )
         }
+        call.resolve(JSObject().put("deleted", moved))
+    }
+
+    @PluginMethod
+    fun listTrash(call: PluginCall) {
+        val scheduled = runOnIoExecutor {
+            val files = JSArray()
+            val now = System.currentTimeMillis()
+            getTrashDirectory().listFiles().orEmpty()
+                .filter { it.isFile && it.extension == "mp4" }
+                .map { it to deletedAtOf(it) }
+                .sortedByDescending { it.second }
+                .forEach { (file, deletedAt) ->
+                    if (now - deletedAt > TRASH_RETENTION_MS) {
+                        purge(file)
+                    } else {
+                        files.put(inspectVideoFile(file).put("deletedAt", deletedAt))
+                    }
+                }
+            mainHandler.post { call.resolve(JSObject().put("files", files)) }
+        }
+        if (!scheduled) call.reject("Recorder plugin is shutting down.", "storage_error")
+    }
+
+    @PluginMethod
+    fun restoreRecording(call: PluginCall) = withRecordingFile(call, getTrashDirectory()) { file ->
+        val target = File(getRecordingsDirectory(), file.name)
+        val restored = !target.exists() && file.renameTo(target)
+        if (restored) RecorderStore.update(context, file.nameWithoutExtension, "deletedAt", "")
+        call.resolve(JSObject().put("restored", restored))
+    }
+
+    /** Permanent; only ever reaches files that are already in the trash. */
+    @PluginMethod
+    fun purgeRecording(call: PluginCall) = withRecordingFile(call, getTrashDirectory()) { file ->
+        call.resolve(JSObject().put("purged", purge(file)))
+    }
+
+    private fun purge(file: File): Boolean {
+        val removed = file.delete()
+        if (removed) RecorderStore.remove(context, file.nameWithoutExtension)
+        return removed
+    }
+
+    /** A missing timestamp starts the 30 days now instead of removing the file early. */
+    private fun deletedAtOf(file: File): Long {
+        val id = file.nameWithoutExtension
+        RecorderStore.entry(context, id).optString("deletedAt").toLongOrNull()?.let { return it }
+        val now = System.currentTimeMillis()
+        RecorderStore.update(context, id, "deletedAt", now.toString())
+        return now
+    }
+
+    @PluginMethod
+    fun requestOverlayPermission(call: PluginCall) {
+        if (Settings.canDrawOverlays(context)) {
+            call.resolve(JSObject().put("granted", true))
+            return
+        }
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
+        try {
+            startActivityForResult(call, intent, "overlayPermissionResult")
+        } catch (_: ActivityNotFoundException) {
+            call.resolve(JSObject().put("granted", false))
+        }
+    }
+
+    @ActivityCallback
+    private fun overlayPermissionResult(call: PluginCall?, result: ActivityResult) {
+        call?.resolve(JSObject().put("granted", Settings.canDrawOverlays(context)))
+    }
+
+    /** Asks for the device fingerprint, face, PIN or pattern. */
+    @PluginMethod
+    fun authenticate(call: PluginCall) {
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        @Suppress("DEPRECATION")
+        val intent = keyguard.createConfirmDeviceCredentialIntent(call.getString("title"), null)
+        if (intent == null) {
+            call.resolve(JSObject().put("available", false).put("success", false))
+            return
+        }
+        startActivityForResult(call, intent, "authenticationResult")
+    }
+
+    @ActivityCallback
+    private fun authenticationResult(call: PluginCall?, result: ActivityResult) {
+        call?.resolve(JSObject().put("available", true).put("success", result.resultCode == Activity.RESULT_OK))
     }
 
     @PluginMethod
@@ -748,8 +841,12 @@ class AlkingScreenRecorderPlugin : Plugin() {
         }
     }
 
-    private fun getRecordingsDirectory(): File {
-        val dir = File(context.getExternalFilesDir(null), "AlkingRecordings")
+    private fun getRecordingsDirectory(): File = appDirectory("AlkingRecordings")
+
+    private fun getTrashDirectory(): File = appDirectory("AlkingTrash")
+
+    private fun appDirectory(name: String): File {
+        val dir = File(context.getExternalFilesDir(null), name)
         if (!dir.exists()) {
             dir.mkdirs()
         }

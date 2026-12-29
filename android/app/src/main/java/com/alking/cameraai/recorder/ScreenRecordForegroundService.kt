@@ -86,6 +86,9 @@ class ScreenRecordForegroundService : Service() {
         const val EXTRA_SAVE_TO_GALLERY = "save_to_gallery"
         const val EXTRA_KEEP_APP_COPY = "keep_app_copy"
         const val EXTRA_MAX_DURATION_MS = "max_duration_ms"
+        const val EXTRA_STOP_ON_SHAKE = "stop_on_shake"
+        const val EXTRA_STOP_ON_SCREEN_OFF = "stop_on_screen_off"
+        const val EXTRA_FLOATING_CONTROLS = "floating_controls"
 
         private const val CHANNEL_ID = "alking_screen_recording"
         private const val NOTIFICATION_ID = 4102
@@ -162,6 +165,9 @@ class ScreenRecordForegroundService : Service() {
                 putExtra(EXTRA_SAVE_TO_GALLERY, settings.optBoolean("saveToGallery", true))
                 putExtra(EXTRA_KEEP_APP_COPY, settings.optBoolean("keepAppCopy", true))
                 putExtra(EXTRA_MAX_DURATION_MS, settings.optInt("maxDurationMinutes", 0) * 60_000L)
+                putExtra(EXTRA_STOP_ON_SHAKE, settings.optBoolean("stopOnShake", false))
+                putExtra(EXTRA_STOP_ON_SCREEN_OFF, settings.optBoolean("stopOnScreenOff", false))
+                putExtra(EXTRA_FLOATING_CONTROLS, settings.optBoolean("floatingControls", false))
             }
 
         private fun updateStateSnapshot(state: String, elapsedMs: Long, recordedBytes: Long) {
@@ -248,6 +254,13 @@ class ScreenRecordForegroundService : Service() {
     @Volatile
     private var maxDurationMs: Long = 0L
     private var internalRecorder: InternalAudioRecorder? = null
+    private val controls by lazy {
+        SessionControls(
+            this,
+            onTogglePause = { if (currentState == "paused") resumeCapture() else pauseCapture() },
+            onStop = { reason -> stopRecordingAndSelf(reason) }
+        )
+    }
     /** Gallery copies in progress; the service must stay foreground until they finish. Main thread only. */
     private var pendingGallerySaves = 0
     private var lastRotation: Int = Surface.ROTATION_0
@@ -542,6 +555,11 @@ class ScreenRecordForegroundService : Service() {
             currentEventListener()?.onStateChanged("recording", 0L, 0L)
             startMonitorThread()
             monitorHandler?.postDelayed(tickRunnable, TICK_INTERVAL_MS)
+            controls.start(
+                stopOnShake = intent.getBooleanExtra(EXTRA_STOP_ON_SHAKE, false),
+                stopOnScreenOff = intent.getBooleanExtra(EXTRA_STOP_ON_SCREEN_OFF, false),
+                floating = intent.getBooleanExtra(EXTRA_FLOATING_CONTROLS, false)
+            )
         } catch (ex: Exception) {
             stopRecordingAndSelf("Failed to start recording: ${ex.message ?: "unexpected error"}")
         } finally {
@@ -677,6 +695,7 @@ class ScreenRecordForegroundService : Service() {
             val bytes = safeFileLength(tempOutputFile)
             updateStateSnapshot("paused", elapsed, bytes)
             updateNotification("Recording paused", isPaused = true)
+            controls.setPaused(true)
             currentEventListener()?.onStateChanged("paused", elapsed, bytes)
         } catch (_: Exception) {
             currentEventListener()?.onAudioWarning("Unable to pause recording on this device.")
@@ -696,6 +715,7 @@ class ScreenRecordForegroundService : Service() {
             val bytes = safeFileLength(tempOutputFile)
             updateStateSnapshot("recording", elapsed, bytes)
             updateNotification("Recording screen…", isPaused = false)
+            controls.setPaused(false)
             currentEventListener()?.onStateChanged("recording", elapsed, bytes)
         } catch (_: Exception) {
             currentEventListener()?.onAudioWarning("Unable to resume recording on this device.")
@@ -707,6 +727,7 @@ class ScreenRecordForegroundService : Service() {
             return
         }
 
+        controls.release()
         stopMonitorThread()
         try {
             displayManager?.unregisterDisplayListener(displayListener)

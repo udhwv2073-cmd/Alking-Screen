@@ -5,7 +5,9 @@ import {
   cleanupOrphanedRecordingBlobs,
   deleteLocalRecording,
   listLocalRecordings,
+  listLocalTrash,
   saveRecordingLocally,
+  updateLocalRecording,
 } from './recordingsStore.ts';
 import type { RecordingMetadata } from './types.ts';
 
@@ -195,6 +197,30 @@ test('deleteLocalRecording deletes metadata+blob and rejects honestly when stora
     await deleteLocalRecording('rec-del-1');
     assert.equal(env.stores[ALKING_DB_STORES.RECORDINGS_META].has('rec-del-1'), false);
     assert.equal(env.stores[ALKING_DB_STORES.RECORDINGS_BLOBS].has('rec-del-1'), false);
+  } finally {
+    await env.restore();
+  }
+});
+
+test('trashed recordings leave the library, can be restored, and expire after 30 days', async () => {
+  const env = installMockIndexedDB();
+  try {
+    const now = 1_800_000_000_000;
+    const day = 24 * 60 * 60 * 1000;
+    for (const id of ['rec-new', 'rec-old']) {
+      await saveRecordingLocally(
+        { id, title: id, createdAt: 1, durationMs: 1, sizeBytes: 1, width: 1, height: 1, fps: 30, mimeType: 'video/webm', hasMicrophone: false, hasInternalAudio: false, orientation: 'landscape', engine: 'web_display_media' },
+        new Blob([new Uint8Array([1])]),
+      );
+    }
+    await updateLocalRecording('rec-new', { deletedAt: now - 29 * day });
+    await updateLocalRecording('rec-old', { deletedAt: now - 31 * day });
+    assert.equal((await listLocalRecordings()).length, 0);
+    assert.deepEqual((await listLocalTrash(now)).map((item) => item.id), ['rec-new']);
+    assert.equal(env.stores[ALKING_DB_STORES.RECORDINGS_BLOBS].has('rec-old'), false);
+
+    await updateLocalRecording('rec-new', { deletedAt: undefined });
+    assert.deepEqual((await listLocalRecordings()).map((item) => item.id), ['rec-new']);
   } finally {
     await env.restore();
   }

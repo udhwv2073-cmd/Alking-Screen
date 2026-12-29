@@ -2,7 +2,7 @@
   Merge these entries into android/app/src/main/AndroidManifest.xml
   after running `npx cap add android`.
   Also copy native/android/file_paths.xml to android/app/src/main/res/xml/file_paths.xml,
-  ic_tile_record.xml to res/drawable/, and define the `tile_record` string.
+  ic_tile_record.xml to res/drawable/, and define the `tile_record` and `control_*` strings.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only used when the user turns on floating controls. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Gallery copies need this only before scoped storage (Android 9 and older). -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 

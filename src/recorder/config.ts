@@ -19,6 +19,10 @@ export const DEFAULT_RECORDER_SETTINGS: ScreenRecorderSettings = {
   maxDurationMinutes: 0,
   saveToGallery: true,
   keepAppCopy: true,
+  stopOnShake: false,
+  stopOnScreenOff: false,
+  floatingControls: false,
+  lockLibrary: false,
 };
 
 export const LOW_STORAGE_THRESHOLD_BYTES = 150 * 1024 * 1024; // 150 MB
@@ -76,6 +80,13 @@ export function estimateRemainingMs(
   const bytesPerMs =
     computeVideoBitrate(settings.resolution, settings.fps, settings.quality) / 8 / 1000;
   return Math.max(0, freeBytes - RESERVED_STORAGE_BYTES) / (bytesPerMs * copiesPerRecording);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const TRASH_RETENTION_MS = 30 * DAY_MS;
+
+export function trashDaysLeft(deletedAt: number, now: number): number {
+  return Math.max(0, Math.ceil((deletedAt + TRASH_RETENTION_MS - now) / DAY_MS));
 }
 
 export function filterAndSortRecordings(
