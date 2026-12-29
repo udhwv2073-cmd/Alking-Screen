@@ -1,6 +1,6 @@
 {
 	"appId": "com.alking.cameraai",
-	"appName": "Alking Camera AI",
+	"appName": "Alking Screen",
 	"webDir": "dist",
 	"server": {
 		"androidScheme": "https",

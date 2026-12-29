@@ -2,6 +2,8 @@
 
 Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
 
+**Current release:** `v1.1.0` (`versionCode 2`) — new brand logo, launcher icons, splash screens, and web favicons. See [Branding & App Icon](#16-branding--app-icon).
+
 ---
 
 ## 1. Project Overview
@@ -11,7 +13,8 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
 - **Native Android Capture (`android/`, `native/android/`)**: Uses Android `MediaProjection` + `ScreenRecordForegroundService` with foreground notification controls (`Pause`, `Resume`, `Stop`), temporary `.part` -> atomic `.mp4` finalization, `MediaMetadataRetriever` thumbnails, and `FileProvider` sharing.
 - **Desktop Web Capture (`src/recorder/webScreenRecorderEngine.ts`)**: Uses standard `navigator.mediaDevices.getDisplayMedia`, `MediaRecorder`, optional Web Audio microphone mixing, and local IndexedDB (`alking_camera_recordings_db`) persistence.
 - **Truthful Capability Reporting**: Never fakes native capture inside mobile browsers and never advertises Android internal device audio while disabled.
-- **Stage Status**: Phase 2.1.2 (Android API 23–25 path-validation compatibility, dev server stabilization, UI/UX refresh, and documentation). Video editing / AI Studio workflows (Phase 3) are intentionally deferred.
+- **Brand Identity (`assets/`, `scripts/generate-icons.py`)**: Official emblem-style logo (record screen, film strip, play button, scissors), adaptive + legacy Android launcher icons, brand splash screens, and web favicons generated from one source file.
+- **Stage Status**: Phase 2.1.2 plus `v1.1.0` brand refresh (Android API 23–25 path-validation compatibility, dev server stabilization, UI/UX refresh, new app icon, and documentation). Video editing / AI Studio workflows (Phase 3) are intentionally deferred.
 
 ---
 
@@ -162,7 +165,7 @@ npm run build
 npx cap sync android
 ```
 
-2. Build the debug APK using Gradle:
+2. Build the debug APK using Gradle (current version: `versionName "1.1.0"`, `versionCode 2` in `android/app/build.gradle`):
 
 ```bash
 cd android
@@ -245,12 +248,38 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 ## 15. Roadmap
 
 - **Phase 1.2 (Complete)**: Architecture stabilization, strict No-Music Policy, IndexedDB v2 schema, hardened Express queue, and native safety hardening.
-- **Phase 2 / 2.1 / 2.1.2 (Current)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
+- **Phase 2 / 2.1 / 2.1.2 (Complete)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
+- **v1.1.0 (Current release)**: New brand logo, adaptive + legacy Android launcher icons in all densities, brand splash screens, web favicons, and rebuilt debug APK.
 - **Upcoming**: Physical Android device validation across API 23–35, optional Android API 29+ internal audio evaluation, and subsequent Phase 3 speech/caption workflow exploration under the No-Music Policy.
 
 ---
 
-## 16. Project Notes & Licensing
+## 16. Branding & App Icon
+
+The Alking Screen brand logo is stored in `assets/logo-source.png` (1254×1254: emblem + wordmark "Alking Screen · Record · Edit · Create"). The launcher icon uses the emblem from that logo (record screen + film strip + play button + scissors on a deep navy background).
+
+![Alking Screen icon](assets/icon-master-1024.png)
+
+- **Master icon**: `assets/icon-master-1024.png` (1024×1024)
+- **Android launcher icons**: `android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/`
+  - `ic_launcher.png` — 48 / 72 / 96 / 144 / 192 px (legacy square)
+  - `ic_launcher_round.png` — 48 / 72 / 96 / 144 / 192 px (legacy round)
+  - `ic_launcher_foreground.png` — 108 / 162 / 216 / 324 / 432 px (adaptive foreground; the emblem stays inside the 66dp safe zone, background `#02050F` from `res/values/ic_launcher_background.xml`)
+  - Adaptive descriptors: `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` (Android 8+)
+- **Splash screens**: `res/drawable*/splash.png` (portrait and landscape) show the full logo on a dark gradient derived from the logo.
+- **Web icons / favicons**: `public/favicon.ico`, `favicon.png`, `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` (linked from `index.html`).
+
+To regenerate every size after editing `assets/logo-source.png`:
+
+```bash
+python scripts/generate-icons.py
+```
+
+This requires Python 3 with Pillow and NumPy. Then rebuild the web bundle and the Android app (`npm run build`, `npx cap sync android`, `./gradlew assembleDebug`).
+
+---
+
+## 17. Project Notes & Licensing
 
 - **Repository License**: Released under the MIT License. See the `LICENSE` file in the repository root. All source code and assets belong to **Alking.ai**.
 - **Commit / Branch Hygiene**: Keep `.env`, `node_modules/`, `dist/`, `.alking-data/`, `.alking-tmp/`, and Android build artifacts untracked via `.gitignore`.
