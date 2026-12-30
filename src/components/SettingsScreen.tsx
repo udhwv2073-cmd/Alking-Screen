@@ -20,8 +20,11 @@ interface SettingsScreenProps {
   recordings: RecordingMetadata[];
   events: RecorderLifecycleEvent[];
   onUpdateSettings: (patch: Partial<ScreenRecorderSettings>) => void;
-  onToggleFloatingControls: () => void;
+  onToggleOverlay: (key: 'floatingControls' | 'cameraBubble') => void;
   onToggleLibraryLock: () => void;
+  appVersion: string | null;
+  /** Undefined where the app cannot update itself. */
+  onCheckForUpdate?: () => void;
 }
 
 const RESOLUTIONS: readonly RecordingResolution[] = ['720p', '1080p', '1440p', 'auto'];
@@ -37,8 +40,10 @@ export function SettingsScreen({
   recordings,
   events,
   onUpdateSettings,
-  onToggleFloatingControls,
+  onToggleOverlay,
   onToggleLibraryLock,
+  appVersion,
+  onCheckForUpdate,
 }: SettingsScreenProps) {
   const qualityLabel = (q: VideoQualityPreset) => {
     if (q === 'standard') return t.settings.qualityStandard;
@@ -260,7 +265,14 @@ export function SettingsScreen({
             description={t.settings.floatingControlsDesc}
             checked={settings.floatingControls}
             disabled={false}
-            onToggle={() => onToggleFloatingControls()}
+            onToggle={() => onToggleOverlay('floatingControls')}
+          />
+          <ToggleRow
+            label={t.settings.cameraBubble}
+            description={t.settings.cameraBubbleDesc}
+            checked={settings.cameraBubble}
+            disabled={false}
+            onToggle={() => onToggleOverlay('cameraBubble')}
           />
           <ToggleRow
             label={t.settings.stopOnShake}
@@ -421,16 +433,31 @@ export function SettingsScreen({
           <div className="flex items-center justify-between gap-4 py-2">
             <dt className="text-[#98A0AD]">{t.settings.companyLabel}</dt>
             <dd dir="ltr" className="font-mono text-xs text-[#F4F5F7]">
-              Alking.ai
+              Rashid
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-2">
+            <dt className="text-[#98A0AD]">{t.settings.studioLabel}</dt>
+            <dd dir="ltr" className="font-mono text-xs text-[#F4F5F7]">
+              Alkinggame STUDIO
             </dd>
           </div>
           <div className="flex items-center justify-between gap-4 py-2">
             <dt className="text-[#98A0AD]">{t.settings.appVersionLabel}</dt>
             <dd dir="ltr" className="font-mono text-xs text-[#F4F5F7]">
-              Phase 2.1.2
+              {appVersion ?? 'Phase 2.1.2'}
             </dd>
           </div>
         </dl>
+        {onCheckForUpdate && (
+          <button
+            type="button"
+            onClick={onCheckForUpdate}
+            className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#151821] px-4 text-sm font-medium text-[#F4F5F7] hover:bg-white/12"
+          >
+            {t.update.check}
+          </button>
+        )}
         <p className="flex items-start gap-2.5 border-t border-white/8 pt-3.5 text-xs leading-relaxed text-[#98A0AD]">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E5A93C]" strokeWidth={1.85} />
           <span>{t.settings.privacyNote}</span>

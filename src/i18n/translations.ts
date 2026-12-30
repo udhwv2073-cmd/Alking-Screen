@@ -49,6 +49,23 @@ export interface TranslationDictionary {
     restore: string;
     deleteForever: string;
     unlock: string;
+    compress: string;
+    hideArea: string;
+    merge: string;
+    saveGif: string;
+  };
+  update: {
+    title: string;
+    body: string;
+    now: string;
+    later: string;
+    downloading: string;
+    check: string;
+    upToDate: string;
+    checkFailed: string;
+    permissionNeeded: string;
+    busy: string;
+    failed: string;
   };
   states: Record<ScreenRecorderState, string>;
   home: {
@@ -129,6 +146,15 @@ export interface TranslationDictionary {
     trashHint: string;
     daysLeft: string;
     unlockTitle: string;
+    editing: string;
+    editedNotice: string;
+    editFailedNotice: string;
+    gifSavedNotice: string;
+    gifFailedNotice: string;
+    hideHint: string;
+    hideSave: string;
+    compressHint: string;
+    mergeHint: string;
   };
   settings: {
     title: string;
@@ -167,6 +193,7 @@ export interface TranslationDictionary {
     appInfoSection: string;
     appVersionLabel: string;
     companyLabel: string;
+    studioLabel: string;
     privacyNote: string;
     maxDuration: string;
     minutesSuffix: string;
@@ -185,6 +212,8 @@ export interface TranslationDictionary {
     lockLibraryDesc: string;
     lockUnavailable: string;
     overlayDenied: string;
+    cameraBubble: string;
+    cameraBubbleDesc: string;
   };
 }
 
@@ -223,6 +252,23 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       restore: 'Restore',
       deleteForever: 'Delete forever',
       unlock: 'Unlock',
+      compress: 'Compress',
+      hideArea: 'Hide area',
+      merge: 'Merge clips',
+      saveGif: 'Save as GIF',
+    },
+    update: {
+      title: 'Update available:',
+      body: 'Android will ask you to confirm the installation. Your recordings stay.',
+      now: 'Update now',
+      later: 'Later',
+      downloading: 'Downloading…',
+      check: 'Check for updates',
+      upToDate: 'You have the latest version.',
+      checkFailed: 'Could not check for updates. Try again later.',
+      permissionNeeded: 'Allow installing apps from Alking Screen, then try again.',
+      busy: 'Finish the recording first, then update.',
+      failed: 'The update could not be installed. Nothing was changed.',
     },
     states: {
       idle: 'Ready to record',
@@ -318,6 +364,15 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trashHint: 'Deleted recordings can be restored for 30 days. They still use storage until then.',
       daysLeft: 'days left',
       unlockTitle: 'Unlock recordings',
+      editing: 'Working… keep the app open.',
+      editedNotice: 'Saved as a new recording.',
+      editFailedNotice: 'Nothing was changed. The clip may already be compact, or space is low.',
+      gifSavedNotice: 'GIF saved to Pictures/Alking Screen.',
+      gifFailedNotice: 'Unable to create the GIF.',
+      hideHint: 'Drag on the video to mark the area. It is hidden for the whole clip.',
+      hideSave: 'Hide and save',
+      compressHint: 'Choose a smaller size. The original stays.',
+      mergeHint: 'Tap clips in the order you want them.',
     },
     settings: {
       title: 'Settings',
@@ -358,6 +413,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       appInfoSection: 'Application',
       appVersionLabel: 'Build phase',
       companyLabel: 'Developer',
+      studioLabel: 'Studio',
       privacyNote:
         'Recording never starts silently. Explicit OS consent is required before every capture, system indicators remain visible, and all videos stay local.',
       maxDuration: 'Maximum duration',
@@ -376,7 +432,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       lockLibrary: 'Lock recordings',
       lockLibraryDesc: 'Asks for your fingerprint, PIN, or pattern to open the list. Gallery copies are not locked.',
       lockUnavailable: 'Set a screen lock on this device first.',
-      overlayDenied: 'Allow "display over other apps" to use floating controls.',
+      overlayDenied: 'Allow the requested permission to use this option.',
+      cameraBubble: 'Camera bubble',
+      cameraBubbleDesc: 'Shows the front camera on screen while recording. Drag it to move it.',
     },
   },
   de: {
@@ -413,6 +471,23 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       restore: 'Wiederherstellen',
       deleteForever: 'Endgültig löschen',
       unlock: 'Entsperren',
+      compress: 'Verkleinern',
+      hideArea: 'Bereich verbergen',
+      merge: 'Clips verbinden',
+      saveGif: 'Als GIF speichern',
+    },
+    update: {
+      title: 'Update verfügbar:',
+      body: 'Android fragt vor der Installation nach. Deine Aufnahmen bleiben erhalten.',
+      now: 'Jetzt aktualisieren',
+      later: 'Später',
+      downloading: 'Wird geladen…',
+      check: 'Nach Updates suchen',
+      upToDate: 'Du hast die neueste Version.',
+      checkFailed: 'Update-Prüfung fehlgeschlagen. Versuche es später erneut.',
+      permissionNeeded: 'Erlaube die Installation durch Alking Screen und versuche es erneut.',
+      busy: 'Beende zuerst die Aufnahme und aktualisiere dann.',
+      failed: 'Das Update konnte nicht installiert werden. Nichts wurde geändert.',
     },
     states: {
       idle: 'Bereit zur Aufnahme',
@@ -508,6 +583,15 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trashHint: 'Gelöschte Aufnahmen lassen sich 30 Tage lang wiederherstellen. Bis dahin belegen sie Speicher.',
       daysLeft: 'Tage übrig',
       unlockTitle: 'Aufnahmen entsperren',
+      editing: 'Wird bearbeitet… App geöffnet lassen.',
+      editedNotice: 'Als neue Aufnahme gespeichert.',
+      editFailedNotice: 'Nichts geändert. Der Clip ist evtl. schon klein oder der Speicher knapp.',
+      gifSavedNotice: 'GIF in Pictures/Alking Screen gespeichert.',
+      gifFailedNotice: 'GIF konnte nicht erstellt werden.',
+      hideHint: 'Ziehe auf dem Video, um den Bereich zu markieren. Er bleibt im ganzen Clip verborgen.',
+      hideSave: 'Verbergen und speichern',
+      compressHint: 'Wähle eine kleinere Größe. Das Original bleibt.',
+      mergeHint: 'Tippe die Clips in der gewünschten Reihenfolge an.',
     },
     settings: {
       title: 'Einstellungen',
@@ -548,6 +632,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       appInfoSection: 'Anwendung',
       appVersionLabel: 'Release-Phase',
       companyLabel: 'Entwickler',
+      studioLabel: 'Studio',
       privacyNote:
         'Aufnahmen starten niemals heimlich. Vor jeder Aufnahme ist eine Systemfreigabe nötig, Systemindikatoren bleiben sichtbar und Dateien bleiben lokal.',
       maxDuration: 'Maximale Dauer',
@@ -566,7 +651,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       lockLibrary: 'Aufnahmen sperren',
       lockLibraryDesc: 'Fragt nach Fingerabdruck, PIN oder Muster. Kopien in der Galerie sind nicht gesperrt.',
       lockUnavailable: 'Richte zuerst eine Displaysperre ein.',
-      overlayDenied: 'Erlaube „Über anderen Apps einblenden“ für die schwebende Steuerung.',
+      overlayDenied: 'Erteile die angefragte Berechtigung, um diese Option zu nutzen.',
+      cameraBubble: 'Kamera-Blase',
+      cameraBubbleDesc: 'Zeigt die Frontkamera während der Aufnahme. Zum Verschieben ziehen.',
     },
   },
   ar: {
@@ -603,6 +690,23 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       restore: 'استعادة',
       deleteForever: 'حذف نهائي',
       unlock: 'فتح القفل',
+      compress: 'ضغط',
+      hideArea: 'تمويه جزء',
+      merge: 'دمج مقاطع',
+      saveGif: 'حفظ كصورة GIF',
+    },
+    update: {
+      title: 'تحديث جديد متاح:',
+      body: 'سيطلب أندرويد تأكيد التثبيت. تبقى تسجيلاتك كما هي.',
+      now: 'تحديث الآن',
+      later: 'لاحقًا',
+      downloading: 'جاري التنزيل…',
+      check: 'البحث عن تحديثات',
+      upToDate: 'لديك أحدث إصدار.',
+      checkFailed: 'تعذر البحث عن تحديثات. حاول لاحقًا.',
+      permissionNeeded: 'اسمح لتطبيق Alking Screen بتثبيت التطبيقات ثم حاول مجددًا.',
+      busy: 'أنهِ التسجيل أولًا ثم حدّث.',
+      failed: 'تعذر تثبيت التحديث. لم يتغير شيء.',
     },
     states: {
       idle: 'جاهز للتسجيل',
@@ -698,6 +802,15 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trashHint: 'يمكن استعادة التسجيلات المحذوفة خلال 30 يومًا، وتبقى تشغل مساحة حتى ذلك الحين.',
       daysLeft: 'يومًا متبقيًا',
       unlockTitle: 'فتح قفل التسجيلات',
+      editing: 'جاري المعالجة… أبقِ التطبيق مفتوحًا.',
+      editedNotice: 'تم الحفظ كتسجيل جديد.',
+      editFailedNotice: 'لم يتغير شيء. قد يكون المقطع مضغوطًا أصلًا أو المساحة غير كافية.',
+      gifSavedNotice: 'تم حفظ GIF في المعرض، ألبوم Alking Screen.',
+      gifFailedNotice: 'تعذر إنشاء GIF.',
+      hideHint: 'اسحب على الفيديو لتحديد الجزء. يُموَّه طوال المقطع.',
+      hideSave: 'تمويه وحفظ',
+      compressHint: 'اختر حجمًا أصغر. يبقى الأصل كما هو.',
+      mergeHint: 'اضغط على المقاطع بالترتيب الذي تريده.',
     },
     settings: {
       title: 'الإعدادات',
@@ -738,6 +851,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       appInfoSection: 'التطبيق',
       appVersionLabel: 'إصدار البناء',
       companyLabel: 'المطور',
+      studioLabel: 'الاستوديو',
       privacyNote:
         'لا يبدأ التسجيل أبدًا بشكل خفي. يُطلب إذن صريح من النظام قبل كل تسجيل، وتبقى مؤشرات النظام مرئية والملفات محلية.',
       maxDuration: 'أقصى مدة للتسجيل',
@@ -756,7 +870,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       lockLibrary: 'قفل التسجيلات',
       lockLibraryDesc: 'يطلب البصمة أو الرمز أو النمط لفتح القائمة. نسخ المعرض غير مقفلة.',
       lockUnavailable: 'فعّل قفل الشاشة على هذا الجهاز أولًا.',
-      overlayDenied: 'اسمح بالظهور فوق التطبيقات الأخرى لاستخدام الأزرار العائمة.',
+      overlayDenied: 'اسمح بالإذن المطلوب لاستخدام هذا الخيار.',
+      cameraBubble: 'دائرة الكاميرا',
+      cameraBubbleDesc: 'تعرض الكاميرا الأمامية على الشاشة أثناء التسجيل. اسحبها لتحريكها.',
     },
   },
 };

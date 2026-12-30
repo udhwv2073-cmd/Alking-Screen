@@ -28,6 +28,65 @@ class RecordingHelpersTest {
     }
 
     @Test
+    fun editedSizeNeverUpscalesAndStaysEven() {
+        assertEquals(Pair(720, 1600), RecordingEditor.outputSize(1080, 2400, 720))
+        assertEquals(Pair(480, 854), RecordingEditor.outputSize(480, 853, 720))
+        assertEquals(Pair(864, 1920), RecordingEditor.outputSize(864, 1920, null))
+    }
+
+    /** Reads the file back with the JVM's own decoder, across several dictionary resets. */
+    @Test
+    fun gifCanBeDecodedByAnIndependentReader() {
+        val width = 200
+        val height = 150
+        val random = java.util.Random(7)
+        val noise = IntArray(width * height) { random.nextInt() or (0xFF shl 24) }
+        val white = IntArray(width * height) { -1 }
+        val bytes = java.io.ByteArrayOutputStream()
+        GifEncoder(bytes, width, height).apply {
+            addFrame(noise, 12)
+            addFrame(white, 12)
+            finish()
+        }
+
+        // Reflection, because the Android compile classpath has no javax.imageio.
+        val imageIo = Class.forName("javax.imageio.ImageIO")
+        val stream = imageIo.getMethod("createImageInputStream", Any::class.java)
+            .invoke(null, java.io.ByteArrayInputStream(bytes.toByteArray()))
+        val readers = imageIo.getMethod("getImageReadersByFormatName", String::class.java)
+            .invoke(null, "gif") as Iterator<*>
+        val reader = readers.next()!!
+        val readerType = Class.forName("javax.imageio.ImageReader")
+        readerType.getMethod("setInput", Any::class.java).invoke(reader, stream)
+        val read = readerType.getMethod("read", Int::class.javaPrimitiveType)
+        val count = readerType.getMethod("getNumImages", Boolean::class.javaPrimitiveType).invoke(reader, true)
+        assertEquals(2, count)
+        fun pixels(frame: Int): IntArray {
+            val image = read.invoke(reader, frame)!!
+            val getRgb = Class.forName("java.awt.image.BufferedImage")
+                .getMethod("getRGB", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            return IntArray(width * height) { getRgb.invoke(image, it % width, it / width) as Int }
+        }
+        assertArrayEquals(white, pixels(1))
+        val decoded = pixels(0)
+        for (i in noise.indices) {
+            // One palette step is at most 51; dithering may move a channel by one step.
+            val redError = kotlin.math.abs((noise[i] shr 16 and 255) - (decoded[i] shr 16 and 255))
+            org.junit.Assert.assertTrue("pixel $i differs by $redError", redError <= 51)
+        }
+    }
+
+    @Test
+    fun updatesComeOnlyFromThisRepositoryWithAChecksum() {
+        val sha = "a".repeat(64)
+        val base = "https://github.com/udhwv2073-cmd/Alking-Screen/releases/download/"
+        assertEquals(true, UpdateInstaller.isTrustedRequest("${base}v1.2.0/app.apk", sha))
+        assertEquals(false, UpdateInstaller.isTrustedRequest("${base}../../../../other/repo/app.apk", sha))
+        assertEquals(false, UpdateInstaller.isTrustedRequest("https://example.com/app.apk", sha))
+        assertEquals(false, UpdateInstaller.isTrustedRequest("${base}v1.2.0/app.apk", ""))
+    }
+
+    @Test
     fun galleryFileNamesNeverContainPathCharacters() {
         assertEquals("_a_b", RecordingGallery.safeFileName("../a:b", "id"))
         assertEquals("درس 1", RecordingGallery.safeFileName(" درس 1 ", "id"))

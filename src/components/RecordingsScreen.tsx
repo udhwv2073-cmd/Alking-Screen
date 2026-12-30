@@ -18,7 +18,7 @@ import {
   formatRecordingDate,
 } from '../recorder/config';
 import { TrashPanel } from './TrashPanel';
-import type { RecordingMetadata, RecordingSort } from '../recorder/types';
+import type { EditRequest, RecordingMetadata, RecordingSort } from '../recorder/types';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
 
 interface RecordingsScreenProps {
@@ -26,6 +26,8 @@ interface RecordingsScreenProps {
   locale: Locale;
   recordings: RecordingMetadata[];
   trash: RecordingMetadata[];
+  /** Undefined where the platform cannot merge clips. */
+  onMerge?: (request: EditRequest) => Promise<void>;
   onRestore: (id: string) => void;
   onPurge: (id: string) => void;
   isLoading: boolean;
@@ -45,6 +47,7 @@ export function RecordingsScreen({
   locale,
   recordings,
   trash,
+  onMerge,
   onRestore,
   onPurge,
   isLoading,
@@ -59,6 +62,23 @@ export function RecordingsScreen({
 }: RecordingsScreenProps) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<RecordingSort>('newest');
+  // Clips are joined in the order they were picked; null means selection is off.
+  const [mergeIds, setMergeIds] = useState<string[] | null>(null);
+  const [isMerging, setIsMerging] = useState(false);
+
+  const submitMerge = async () => {
+    if (!mergeIds || !onMerge) return;
+    const first = recordings.find((item) => item.id === mergeIds[0]);
+    setIsMerging(true);
+    await onMerge({ ids: mergeIds, title: `${first?.title ?? ''} +${mergeIds.length - 1}`.trim() });
+    setIsMerging(false);
+    setMergeIds(null);
+  };
+
+  const toggleMergeId = (id: string) =>
+    setMergeIds((ids) =>
+      ids?.includes(id) ? ids.filter((other) => other !== id) : [...(ids ?? []), id],
+    );
   const visibleRecordings = filterAndSortRecordings(recordings, query, sort);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const totalBytes = computeTotalRecordingsBytes(recordings);
@@ -215,6 +235,42 @@ export function RecordingsScreen({
             </select>
           </div>
 
+          {onMerge && recordings.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#98A0AD]">
+              {mergeIds === null ? (
+                <button
+                  type="button"
+                  onClick={() => setMergeIds([])}
+                  className="min-h-[44px] rounded-xl border border-white/10 bg-[#0E1016] px-4 font-medium text-[#F4F5F7]"
+                >
+                  {t.actions.merge}
+                </button>
+              ) : (
+                <>
+                  <p role="status" className="w-full">
+                    {isMerging ? t.recordings.editing : t.recordings.mergeHint}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={mergeIds.length < 2 || isMerging}
+                    onClick={() => void submitMerge()}
+                    className="min-h-[44px] rounded-xl bg-[#E5A93C] px-4 font-semibold text-[#06070B] disabled:opacity-50"
+                  >
+                    {t.actions.merge} ({mergeIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isMerging}
+                    onClick={() => setMergeIds(null)}
+                    className="min-h-[44px] rounded-xl px-4 font-medium text-[#F4F5F7] disabled:opacity-50"
+                  >
+                    {t.actions.cancel}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
           {visibleRecordings.length === 0 && (
             <p role="status" className="py-10 text-center text-sm text-[#98A0AD]">
               {t.recordings.noMatches}
@@ -233,8 +289,10 @@ export function RecordingsScreen({
                   {/* Thumbnail frame */}
                   <button
                     type="button"
-                    onClick={() => onPlay(item)}
-                    aria-label={`${t.actions.play} ${item.title}`}
+                    disabled={isMerging}
+                    onClick={() => (mergeIds ? toggleMergeId(item.id) : onPlay(item))}
+                    aria-pressed={mergeIds ? mergeIds.includes(item.id) : undefined}
+                    aria-label={`${mergeIds ? t.actions.merge : t.actions.play} ${item.title}`}
                     className="group relative aspect-video w-full overflow-hidden bg-[#06070B]"
                   >
                     {item.thumbnailDataUrl ? (
@@ -250,7 +308,13 @@ export function RecordingsScreen({
                     )}
                     <div className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/40">
                       <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-[#06070B]/85 text-[#F4F5F7]">
-                        <Play className="h-4 w-4 ms-0.5" strokeWidth={2.1} />
+                        {mergeIds ? (
+                          <span className="font-mono text-lg">
+                            {mergeIds.includes(item.id) ? mergeIds.indexOf(item.id) + 1 : '+'}
+                          </span>
+                        ) : (
+                          <Play className="h-4 w-4 ms-0.5" strokeWidth={2.1} />
+                        )}
                       </span>
                     </div>
                     <span

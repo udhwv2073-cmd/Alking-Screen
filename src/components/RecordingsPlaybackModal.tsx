@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, Images, Pencil, Scissors, Share2, Trash2, X } from 'lucide-react';
+import { Check, Download, EyeOff, Images, Minimize2, Pencil, Scissors, Share2, Trash2, X } from 'lucide-react';
 import { formatBytes, formatDuration, formatRecordingDate } from '../recorder/config';
-import type { RecordingMetadata } from '../recorder/types';
+import type { EditRequest, HiddenRegion, RecordingMetadata } from '../recorder/types';
+import { EditActions, RegionPicker } from './EditPanels';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
 
 interface RecordingsPlaybackModalProps {
@@ -17,7 +18,14 @@ interface RecordingsPlaybackModalProps {
   /** Undefined where the platform cannot trim or has no gallery. */
   onTrim?: (id: string, startMs: number, endMs: number) => Promise<void>;
   onSaveToGallery?: (id: string) => void;
+  onEdit?: (request: EditRequest) => Promise<void>;
+  onExportGif?: (id: string, startMs: number, endMs: number) => Promise<void>;
 }
+
+const COMPRESS_PRESETS = [
+  { shortSide: 720, bitrate: 2_500_000 },
+  { shortSide: 480, bitrate: 1_200_000 },
+];
 
 const MIN_TRIM_MS = 500;
 
@@ -33,7 +41,11 @@ export function RecordingsPlaybackModal({
   onRename,
   onTrim,
   onSaveToGallery,
+  onEdit,
+  onExportGif,
 }: RecordingsPlaybackModalProps) {
+  const [tool, setTool] = useState<'hide' | 'compress' | null>(null);
+  const [region, setRegion] = useState<HiddenRegion | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [draftTitle, setDraftTitle] = useState<string | null>(null);
   const [trimRange, setTrimRange] = useState<{ startMs: number; endMs: number } | null>(null);
@@ -47,6 +59,8 @@ export function RecordingsPlaybackModal({
     setLoadAttempted(false);
     setDraftTitle(null);
     setTrimRange(null);
+    setTool(null);
+    setRegion(null);
     if (!recording) {
       setObjectUrl(null);
       return;
@@ -114,11 +128,15 @@ export function RecordingsPlaybackModal({
     }
   };
 
-  const submitTrim = async () => {
-    if (!trimRange || !onTrim) return;
+  const runEdit = async (action: () => Promise<void> | undefined) => {
     setIsTrimming(true);
-    await onTrim(recording.id, trimRange.startMs, trimRange.endMs);
+    await action();
     setIsTrimming(false);
+  };
+
+  const closeTool = () => {
+    setTool(null);
+    setRegion(null);
   };
 
   const secondaryButton =
@@ -193,7 +211,7 @@ export function RecordingsPlaybackModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
-          <div className="aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#06070B]">
+          <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#06070B]">
             {objectUrl ? (
               <video
                 ref={videoRef}
@@ -211,7 +229,59 @@ export function RecordingsPlaybackModal({
                 {t.recordings.loadingPlayback}
               </div>
             )}
+            {tool === 'hide' && !isTrimming && (
+              <RegionPicker
+                label={t.recordings.hideHint}
+                videoWidth={recording.width || 16}
+                videoHeight={recording.height || 9}
+                region={region}
+                onChange={setRegion}
+              />
+            )}
           </div>
+
+          {tool === 'hide' && onEdit && (
+            <EditActions
+              t={t}
+              hint={t.recordings.hideHint}
+              busy={isTrimming}
+              onCancel={closeTool}
+              actions={[
+                {
+                  label: t.recordings.hideSave,
+                  disabled: !region,
+                  run: () =>
+                    void runEdit(() =>
+                      onEdit({
+                        ids: [recording.id],
+                        title: `${recording.title} (${t.actions.hideArea})`,
+                        region: region ?? undefined,
+                      }),
+                    ),
+                },
+              ]}
+            />
+          )}
+
+          {tool === 'compress' && onEdit && (
+            <EditActions
+              t={t}
+              hint={t.recordings.compressHint}
+              busy={isTrimming}
+              onCancel={closeTool}
+              actions={COMPRESS_PRESETS.map((preset) => ({
+                label: `${preset.shortSide}p`,
+                run: () =>
+                  void runEdit(() =>
+                    onEdit({
+                      ids: [recording.id],
+                      title: `${recording.title} (${preset.shortSide}p)`,
+                      ...preset,
+                    }),
+                  ),
+              }))}
+            />
+          )}
 
           {trimRange && (
             <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-[#151821] p-4">
@@ -258,11 +328,25 @@ export function RecordingsPlaybackModal({
                 <button
                   type="button"
                   disabled={isTrimming}
-                  onClick={() => void submitTrim()}
+                  onClick={() => void runEdit(() => onTrim?.(recording.id, trimRange.startMs, trimRange.endMs))}
                   className="min-h-[42px] rounded-xl bg-[#E5A93C] px-4 text-xs font-semibold text-[#06070B] disabled:opacity-50"
                 >
                   {isTrimming ? t.recordings.trimming : t.recordings.trimSave}
                 </button>
+                {onExportGif && (
+                  <button
+                    type="button"
+                    disabled={isTrimming}
+                    onClick={() =>
+                      void runEdit(() =>
+                        onExportGif(recording.id, trimRange.startMs, trimRange.endMs),
+                      )
+                    }
+                    className={secondaryButton}
+                  >
+                    {t.actions.saveGif}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={isTrimming}
@@ -334,7 +418,30 @@ export function RecordingsPlaybackModal({
                 </span>
               </button>
             )}
-            {onTrim && !trimRange && recording.durationMs > MIN_TRIM_MS * 2 && (
+            {onEdit && !trimRange && !tool && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTool('compress')}
+                  className={secondaryButton}
+                >
+                  <Minimize2 className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span>{t.actions.compress}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    videoRef.current?.pause();
+                    setTool('hide');
+                  }}
+                  className={secondaryButton}
+                >
+                  <EyeOff className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span>{t.actions.hideArea}</span>
+                </button>
+              </>
+            )}
+            {onTrim && !trimRange && !tool && recording.durationMs > MIN_TRIM_MS * 2 && (
               <button
                 type="button"
                 onClick={() => setTrimRange({ startMs: 0, endMs: recording.durationMs })}

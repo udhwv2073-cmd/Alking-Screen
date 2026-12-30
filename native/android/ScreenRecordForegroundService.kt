@@ -89,6 +89,7 @@ class ScreenRecordForegroundService : Service() {
         const val EXTRA_STOP_ON_SHAKE = "stop_on_shake"
         const val EXTRA_STOP_ON_SCREEN_OFF = "stop_on_screen_off"
         const val EXTRA_FLOATING_CONTROLS = "floating_controls"
+        const val EXTRA_CAMERA_BUBBLE = "camera_bubble"
 
         private const val CHANNEL_ID = "alking_screen_recording"
         private const val NOTIFICATION_ID = 4102
@@ -168,6 +169,7 @@ class ScreenRecordForegroundService : Service() {
                 putExtra(EXTRA_STOP_ON_SHAKE, settings.optBoolean("stopOnShake", false))
                 putExtra(EXTRA_STOP_ON_SCREEN_OFF, settings.optBoolean("stopOnScreenOff", false))
                 putExtra(EXTRA_FLOATING_CONTROLS, settings.optBoolean("floatingControls", false))
+                putExtra(EXTRA_CAMERA_BUBBLE, settings.optBoolean("cameraBubble", false))
             }
 
         private fun updateStateSnapshot(state: String, elapsedMs: Long, recordedBytes: Long) {
@@ -300,6 +302,7 @@ class ScreenRecordForegroundService : Service() {
         override fun onDisplayAdded(displayId: Int) {}
         override fun onDisplayRemoved(displayId: Int) {}
         override fun onDisplayChanged(displayId: Int) {
+            controls.onRotationChanged()
             val newRotation = readDisplayRotation()
             if (newRotation != lastRotation) {
                 lastRotation = newRotation
@@ -388,20 +391,21 @@ class ScreenRecordForegroundService : Service() {
 
     private fun startForegroundWithCapabilities(
         notification: Notification,
-        micRequestedAndPermitted: Boolean
+        micRequestedAndPermitted: Boolean,
+        cameraRequestedAndPermitted: Boolean
     ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            if (micRequestedAndPermitted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                (micRequestedAndPermitted || cameraRequestedAndPermitted)
+            ) {
+                var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (micRequestedAndPermitted) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (cameraRequestedAndPermitted) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
                 return try {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    )
-                    true
+                    startForeground(NOTIFICATION_ID, notification, types)
+                    micRequestedAndPermitted
                 } catch (_: SecurityException) {
-                    // Android 14+ may deny microphone foreground type if app was backgrounded before start.
+                    // Android 14+ may deny these foreground types if app was backgrounded before start.
                     startForeground(
                         NOTIFICATION_ID,
                         notification,
@@ -448,7 +452,9 @@ class ScreenRecordForegroundService : Service() {
 
             ensureNotificationChannel()
             val notification = buildNotification("Recording screen…", isPaused = false)
-            val micFgsPermitted = startForegroundWithCapabilities(notification, includeMic || includeInternal)
+            val wantsCamera = intent.getBooleanExtra(EXTRA_CAMERA_BUBBLE, false) && SessionControls.canUseCamera(this)
+            val micFgsPermitted =
+                startForegroundWithCapabilities(notification, includeMic || includeInternal, wantsCamera)
             if ((includeMic || includeInternal) && !micFgsPermitted) {
                 includeMic = false
                 includeInternal = false
@@ -558,7 +564,8 @@ class ScreenRecordForegroundService : Service() {
             controls.start(
                 stopOnShake = intent.getBooleanExtra(EXTRA_STOP_ON_SHAKE, false),
                 stopOnScreenOff = intent.getBooleanExtra(EXTRA_STOP_ON_SCREEN_OFF, false),
-                floating = intent.getBooleanExtra(EXTRA_FLOATING_CONTROLS, false)
+                floating = intent.getBooleanExtra(EXTRA_FLOATING_CONTROLS, false),
+                camera = wantsCamera
             )
         } catch (ex: Exception) {
             stopRecordingAndSelf("Failed to start recording: ${ex.message ?: "unexpected error"}")

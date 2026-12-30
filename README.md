@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#16-branding--app-icon"><img src="https://img.shields.io/badge/version-1.1.0-E5A93C?style=for-the-badge&labelColor=06070B" alt="Version 1.1.0" /></a>
+  <a href="#16-branding--app-icon"><img src="https://img.shields.io/badge/version-1.2.0-E5A93C?style=for-the-badge&labelColor=06070B" alt="Version 1.2.0" /></a>
   <img src="https://img.shields.io/badge/platform-Android%20%C2%B7%20Web-06070B?style=for-the-badge&labelColor=06070B" alt="Platform: Android and Web" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E5A93C?style=for-the-badge&labelColor=06070B" alt="License: MIT" /></a>
 </p>
@@ -13,7 +13,7 @@
   Record your screen on-device, keep every file local, and share or delete it on your terms.
 </p>
 
-> **Current release — `v1.1.0` (`versionCode 2`)**: new Alking Screen brand logo, Android launcher icons in every density, splash screens, and web favicons. See [16. Branding & App Icon](#16-branding--app-icon).
+> **Version `1.2.0` (`versionCode 3`)**: floating controls, camera bubble, drawing, editing tools, trash, library lock, and in-app updates. Download builds from [Releases](https://github.com/udhwv2073-cmd/Alking-Screen/releases).
 
 ---
 
@@ -35,14 +35,15 @@
 
 ## 1. Project Overview
 
-Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
+Consent-based mobile and desktop screen recorder by **Rashid** at **Alkinggame STUDIO** (`com.alking.cameraai`), built with React 19, TypeScript, Vite 8, Tailwind CSS v4, Capacitor 7 Android integration, and a hardened Express backend foundation.
 
 | | |
 | :--- | :--- |
 | **App** | Alking Screen |
-| **Publisher** | Alking.ai |
+| **Developer** | Rashid |
+| **Studio** | Alkinggame STUDIO |
 | **Package** | `com.alking.cameraai` |
-| **Current version** | `1.1.0` (`versionCode 2`) |
+| **Current version** | `1.2.0` (`versionCode 3`) |
 | **Platforms** | Android 6.0+ (API 23–35) · Desktop web |
 | **License** | MIT |
 
@@ -52,7 +53,7 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
 - **Desktop Web Capture (`src/recorder/webScreenRecorderEngine.ts`)**: Uses standard `navigator.mediaDevices.getDisplayMedia`, `MediaRecorder`, optional Web Audio microphone mixing, and local IndexedDB (`alking_camera_recordings_db`) persistence.
 - **Truthful Capability Reporting**: Never fakes native capture inside mobile browsers and reports device audio only when it is really being captured.
 - **Brand Identity (`assets/`, `scripts/generate-icons.py`)**: Official emblem-style logo (record screen, film strip, play button, scissors), adaptive + legacy Android launcher icons, brand splash screens, and web favicons generated from one source file.
-- **Stage Status**: Phase 2.1.2 plus `v1.1.0` brand refresh (Android API 23–25 path-validation compatibility, dev server stabilization, UI/UX refresh, new app icon, and documentation). Video editing / AI Studio workflows (Phase 3) are intentionally deferred.
+- **Stage Status**: Recording, library, and on-device editing are implemented. Automatic captions and the AI Studio workflows (`src/studio`, `server/ai`) are not available in the app yet.
 
 ---
 
@@ -72,6 +73,9 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
 - **Android Gallery Copies**: Recordings are copied automatically to `Movies/Alking Screen`, where they survive uninstalling. The automatic copy can be turned off, and an option keeps only the gallery copy to save space.
 - **Quick Settings Tile**: Start or stop a recording from the Android notification shade with the last app settings (system consent is still requested every time).
 - **Controls Outside the App (Android, all off by default)**: Floating pause / draw / stop buttons, shake to stop, and stop on screen lock. Floating buttons are visible in the recorded video.
+- **Editing (Android)**: Compress to 720p or 480p, hide an area with a mosaic, merge clips, and save up to 10 seconds as a GIF. Every edit creates a new file; the original stays.
+- **Camera Bubble (Android, off by default)**: Shows the front camera on screen, so it appears in the recording.
+- **In-App Updates (Android)**: On start, the app asks GitHub for the latest release and offers *Update now* or *Later* (reminds again after a day). Downloads are checked against the release's SHA-256, and Android asks before installing. Only the version request goes to GitHub; no recordings or settings are sent.
 - **Trash**: Deleted recordings stay restorable for 30 days.
 - **Library Lock (Android)**: Asks for the device fingerprint, PIN, or pattern before showing recordings. It guards the app screen only; files are not encrypted and gallery copies stay visible.
 - **Recording Limits**: Optional maximum duration (5 / 15 / 30 / 60 minutes) and an estimate of the recording time left.
@@ -228,7 +232,7 @@ npm run build
 npx cap sync android
 ```
 
-2. Build the debug APK using Gradle (current version: `versionName "1.1.0"`, `versionCode 2` in `android/app/build.gradle`):
+2. Build the debug APK using Gradle (current version: `versionName "1.2.0"`, `versionCode 3` in `android/app/build.gradle`):
 
 ```bash
 cd android
@@ -264,6 +268,8 @@ Release signing reads environment variables, so keys never enter the repository.
 
 Then run `./gradlew bundleRelease` for Google Play or `./gradlew assembleRelease` for an APK. Without these variables the release build is unsigned.
 
+> **Updates need the same signing key.** Android refuses an update signed with another key, so build every GitHub release on the machine (or with the keystore) that signed the first one, and raise `versionCode` and `versionName` each time.
+
 Every pull request runs type checks, tests, and an Android debug build through `.github/workflows/ci.yml`.
 
 ---
@@ -277,7 +283,9 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required by Android to keep screen projection alive reliably in a visible foreground service |
 | `FOREGROUND_SERVICE_MICROPHONE` & `RECORD_AUDIO` | Requested explicitly when microphone or device-audio recording is enabled; gracefully falls back to video-only capture if denied |
 | `WRITE_EXTERNAL_STORAGE` (Android 9 and older only) | Saves gallery copies; newer versions need no storage permission |
-| `SYSTEM_ALERT_WINDOW` | Shows floating controls; requested only when the user turns them on |
+| `REQUEST_INSTALL_PACKAGES` | Installs updates the user accepts. Google Play does not allow self-updating apps, so remove it and the updater for a Play build |
+| `CAMERA` & `FOREGROUND_SERVICE_CAMERA` | Shows the camera bubble; requested only when the user turns it on |
+| `SYSTEM_ALERT_WINDOW` | Shows floating controls and the camera bubble; requested only when the user turns them on |
 | `POST_NOTIFICATIONS` | Displays active recording status and Pause / Resume / Stop actions in Android's notification shade (Android 13+) |
 | `INTERNET` | Standard Capacitor WebView local-host bridge allowance |
 
@@ -316,6 +324,9 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 ## 14. Known Limitations
 
 - **Android Internal Audio**: Needs Android 10+, and apps can opt out of playback capture (calls and protected media stay silent).
+- **Editing**: Android only. Compressing, merging, and hiding an area re-encode the video, so keep the app open until they finish. A hidden area stays fixed for the whole clip.
+- **Overlays**: Floating controls, drawings, and the camera bubble are drawn on the screen, so they appear in the recording.
+- **Not Yet Verified on a Phone**: Device audio sync, the camera bubble, editing tools, and in-app updates have been built and unit-tested, but still need checks on real devices.
 - **Trimming**: Android only. Cuts start at the nearest earlier key frame (about one second).
 - **Physical Device & Toolchain Dependency**: Compiling `./gradlew assembleDebug` and testing hardware `MediaCodec` / `MediaProjection` behavior require a workstation with JDK 21, Android SDK 35, and a physical Android device.
 - **Mobile Browsers**: Safari/Chrome on Android and iOS cannot record other apps via Web APIs.
@@ -328,8 +339,9 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 
 - **Phase 1.2 (Complete)**: Architecture stabilization, strict No-Music Policy, IndexedDB v2 schema, hardened Express queue, and native safety hardening.
 - **Phase 2 / 2.1 / 2.1.2 (Complete)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
-- **v1.1.0 (Current release)**: New brand logo, adaptive + legacy Android launcher icons in all densities, brand splash screens, web favicons, and rebuilt debug APK.
-- **Upcoming**: Physical Android device validation across API 23–35, and subsequent Phase 3 speech/caption workflow exploration under the No-Music Policy.
+- **v1.1.0 (Complete)**: Brand logo and icons, gallery copies, device audio, trimming, Quick Settings tile, and a round of recording fixes.
+- **v1.2.0 (Current version)**: Floating controls, drawing, shake or lock to stop, camera bubble, compress / merge / hide / GIF, trash, library lock, in-app updates, and CI.
+- **Upcoming**: Validation on physical Android devices across API 23–35, and automatic captions under the No-Music Policy.
 
 ---
 
@@ -371,11 +383,11 @@ This requires Python 3 with Pillow and NumPy. Then rebuild the web bundle and th
 
 ## 17. Project Notes & Licensing
 
-- **Repository License**: Released under the MIT License. See the `LICENSE` file in the repository root. All source code and assets belong to **Alking.ai**.
+- **Repository License**: Released under the MIT License. See the `LICENSE` file in the repository root. All source code and assets belong to **Alkinggame STUDIO**.
 - **Commit / Branch Hygiene**: Keep `.env`, `node_modules/`, `dist/`, `.alking-data/`, `.alking-tmp/`, and Android build artifacts untracked via `.gitignore`.
 
 ---
 
 <p align="center">
-  <sub>Alking Screen by <strong>Alking.ai</strong> · Record · Edit · Create · Released under the MIT License</sub>
+  <sub>Alking Screen · Developed by <strong>Rashid</strong> · <strong>Alkinggame STUDIO</strong><br />Record · Edit · Create · Released under the MIT License</sub>
 </p>

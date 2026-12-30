@@ -1,5 +1,6 @@
 import type {
   AudioSourceKind,
+  EditRequest,
   RecorderEngineKind,
   ScreenRecorderSettings,
   ScreenRecorderState,
@@ -45,6 +46,7 @@ export interface AlkingScreenRecorderNativePlugin {
     supportsPauseResume: boolean;
     supportsInternalAudio: boolean;
     availableStorageBytes: number | null;
+    appVersion?: string;
     activeState?: ScreenRecorderState;
     elapsedMs?: number;
     recordedBytes?: number;
@@ -71,6 +73,17 @@ export interface AlkingScreenRecorderNativePlugin {
   listTrash?(): Promise<{ files: NativeRecordingFile[] }>;
   restoreRecording?(options: { id: string }): Promise<{ restored: boolean }>;
   purgeRecording?(options: { id: string }): Promise<{ purged: boolean }>;
+  editRecording?(options: EditRequest): Promise<{ file: NativeRecordingFile }>;
+  exportGif?(options: { id: string; startMs: number; endMs: number }): Promise<{ saved: boolean }>;
+  installUpdate?(options: {
+    url: string;
+    sha256: string;
+  }): Promise<{ status: 'installing' | 'permission_denied' | 'busy' }>;
+  addListener?(
+    eventName: 'updateProgress',
+    listener: (payload: { percent: number }) => void,
+  ): Promise<PluginListenerHandle>;
+  requestCameraPermission?(): Promise<{ granted: boolean }>;
   requestOverlayPermission?(): Promise<{ granted: boolean }>;
   authenticate?(options: { title: string }): Promise<{ available: boolean; success: boolean }>;
   addListener?(

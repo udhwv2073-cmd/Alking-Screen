@@ -4,6 +4,7 @@ import {
   buildRecorderCapabilities,
   computeTotalRecordingsBytes,
   computeVideoBitrate,
+  containRect,
   DEFAULT_RECORDER_SETTINGS,
   estimateRemainingMs,
   filterAndSortRecordings,
@@ -11,6 +12,7 @@ import {
   formatDuration,
   formatRecordingDate,
   getFileExtensionForMime,
+  regionFromPoints,
   selectSupportedMimeType,
   trashDaysLeft,
 } from './config';
@@ -197,4 +199,21 @@ test('trashDaysLeft counts down from 30 days and never goes negative', () => {
   assert.equal(trashDaysLeft(0, 0), 30);
   assert.equal(trashDaysLeft(0, 29.5 * day), 1);
   assert.equal(trashDaysLeft(0, 40 * day), 0);
+});
+
+test('hidden regions map drags onto the visible frame, in any direction', () => {
+  assert.deepEqual(containRect(160, 90, 45, 90), { left: 57.5, top: 0, width: 45, height: 90 });
+  assert.deepEqual(regionFromPoints({ x: 0.75, y: 0.5 }, { x: 0.25, y: 0.25 }), {
+    left: 0.25,
+    top: 0.25,
+    width: 0.5,
+    height: 0.25,
+  });
+  assert.deepEqual(regionFromPoints({ x: -1, y: -1 }, { x: 2, y: 0.5 }), {
+    left: 0,
+    top: 0,
+    width: 1,
+    height: 0.5,
+  });
+  assert.equal(regionFromPoints({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.9 }), null);
 });

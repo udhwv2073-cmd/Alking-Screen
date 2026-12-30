@@ -1,10 +1,12 @@
 package com.alking.cameraai.recorder
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -23,6 +25,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.alking.cameraai.R
 import kotlin.math.sqrt
 
@@ -70,14 +73,13 @@ internal class SessionControls(
     private var panel: LinearLayout? = null
     private var pauseButton: TextView? = null
     private var drawing: DrawingView? = null
-    private val panelParams = overlayParams(WindowManager.LayoutParams.WRAP_CONTENT).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = dp(12)
-        y = dp(120)
-    }
+    private var bubble: CameraBubble? = null
+    private val panelParams = floatingParams(WindowManager.LayoutParams.WRAP_CONTENT, 120)
+    private val bubbleParams = floatingParams(dp(BUBBLE_DP), 200)
 
-    fun start(stopOnShake: Boolean, stopOnScreenOff: Boolean, floating: Boolean) {
+    fun start(stopOnShake: Boolean, stopOnScreenOff: Boolean, floating: Boolean, camera: Boolean) {
         release()
+        if (camera && canUseCamera(context)) showBubble()
         if (stopOnShake) listenForShake()
         if (stopOnScreenOff) listenForScreenOff()
         if (floating && Settings.canDrawOverlays(context)) showPanel()
@@ -89,7 +91,16 @@ internal class SessionControls(
             context.getString(if (paused) R.string.control_resume else R.string.control_pause)
     }
 
+    fun onRotationChanged() {
+        bubble?.onRotationChanged()
+    }
+
     fun release() {
+        bubble?.let {
+            it.release()
+            removeView(it.view)
+        }
+        bubble = null
         sensorListener?.let { sensorManager.unregisterListener(it) }
         sensorListener = null
         screenOffReceiver?.let { context.unregisterReceiver(it) }
@@ -123,6 +134,14 @@ internal class SessionControls(
         }.also { context.registerReceiver(it, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
     }
 
+    @SuppressLint("ClickableViewAccessibility") // The bubble only drags.
+    private fun showBubble() {
+        val camera = CameraBubble(context, dp(BUBBLE_DP))
+        camera.view.contentDescription = context.getString(R.string.control_camera)
+        camera.view.setOnTouchListener(dragListener(camera.view, bubbleParams))
+        if (addView(camera.view, bubbleParams)) bubble = camera
+    }
+
     @SuppressLint("ClickableViewAccessibility") // The handle only drags; every action is a real button.
     private fun showPanel() {
         val row = LinearLayout(context).apply {
@@ -133,7 +152,7 @@ internal class SessionControls(
             }
         }
         val handle = button("⠿", R.string.control_move) {}
-        handle.setOnTouchListener(dragListener(row))
+        handle.setOnTouchListener(dragListener(row, panelParams))
         row.addView(handle)
         pauseButton = button("❚❚", R.string.control_pause, onTogglePause).also {
             // MediaRecorder cannot pause before Android 7.
@@ -158,25 +177,26 @@ internal class SessionControls(
         if (!addView(view, overlayParams(WindowManager.LayoutParams.MATCH_PARENT))) return
         drawing = view
         // Re-add the buttons so they stay above the full-screen drawing layer.
+        // The camera bubble stays below: removing its view would close the camera.
         panel?.let {
             removeView(it)
             addView(it, panelParams)
         }
     }
 
-    private fun dragListener(target: View) = object : View.OnTouchListener {
+    private fun dragListener(target: View, params: WindowManager.LayoutParams) = object : View.OnTouchListener {
         private var offsetX = 0f
         private var offsetY = 0f
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                offsetX = panelParams.x - event.rawX
-                offsetY = panelParams.y - event.rawY
+                offsetX = params.x - event.rawX
+                offsetY = params.y - event.rawY
             } else if (event.actionMasked == MotionEvent.ACTION_MOVE) {
-                panelParams.x = (event.rawX + offsetX).toInt()
-                panelParams.y = (event.rawY + offsetY).toInt()
-                windowManager.updateViewLayout(target, panelParams)
+                params.x = (event.rawX + offsetX).toInt()
+                params.y = (event.rawY + offsetY).toInt()
+                windowManager.updateViewLayout(target, params)
             }
             return true
         }
@@ -190,6 +210,12 @@ internal class SessionControls(
         contentDescription = context.getString(label)
         layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         setOnClickListener { action() }
+    }
+
+    private fun floatingParams(size: Int, topDp: Int) = overlayParams(size).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = dp(12)
+        y = dp(topDp)
     }
 
     private fun overlayParams(size: Int) = WindowManager.LayoutParams(
@@ -222,6 +248,15 @@ internal class SessionControls(
     }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val BUBBLE_DP = 120
+
+        fun canUseCamera(context: Context): Boolean =
+            Settings.canDrawOverlays(context) &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+    }
 }
 
 /** Full-screen freehand layer; turning drawing off clears it. */

@@ -7,8 +7,11 @@ import { RecordingsPlaybackModal } from './components/RecordingsPlaybackModal';
 import { RecordingsScreen } from './components/RecordingsScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TopBar } from './components/TopBar';
+import { UpdateDialog } from './components/UpdateDialog';
 import { getLocaleConfig, TRANSLATIONS, type Locale } from './i18n/translations';
-import type { RecordingMetadata } from './recorder/types';
+import { fetchUpdate, isUpdateSnoozed, snoozeUpdate, type AppUpdate } from './recorder/appUpdate';
+import { detectNativeRecorderBridge } from './recorder/nativeBridge';
+import type { EditRequest, RecordingMetadata } from './recorder/types';
 import { useScreenRecorder } from './recorder/useScreenRecorder';
 
 const LOCALE_STORAGE_KEY = 'alking_recorder_locale';
@@ -68,6 +71,10 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', relock);
   }, []);
 
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [update, setUpdate] = useState<AppUpdate | null>(null);
+  const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+
   const showNotice = useCallback((message: string) => {
     if (noticeTimerRef.current !== null) {
       window.clearTimeout(noticeTimerRef.current);
@@ -115,6 +122,56 @@ export default function App() {
     [recorder, showNotice, t.recordings],
   );
 
+  useEffect(() => {
+    if (!isAndroidApp) return;
+    const plugin = detectNativeRecorderBridge().plugin;
+    void (async () => {
+      try {
+        const version = (await plugin?.getCapabilities())?.appVersion;
+        if (!version) return;
+        setAppVersion(version);
+        const found = await fetchUpdate(version);
+        if (found && !isUpdateSnoozed(found.version)) setUpdate(found);
+      } catch {
+        // Offline or rate limited: stay quiet and check again on the next start.
+      }
+    })();
+    const listener = plugin?.addListener?.('updateProgress', ({ percent }) =>
+      setUpdatePercent(percent),
+    );
+    return () => void listener?.then((handle) => handle.remove()).catch(() => {});
+  }, [isAndroidApp]);
+
+  const checkForUpdate = useCallback(async () => {
+    if (!appVersion) return;
+    try {
+      const found = await fetchUpdate(appVersion);
+      if (found) setUpdate(found);
+      else showNotice(t.update.upToDate);
+    } catch {
+      showNotice(t.update.checkFailed);
+    }
+  }, [appVersion, showNotice, t.update]);
+
+  const installUpdate = useCallback(async () => {
+    if (!update) return;
+    setUpdatePercent(0);
+    try {
+      const { url, sha256 } = update;
+      const result = await detectNativeRecorderBridge().plugin?.installUpdate?.({ url, sha256 });
+      if (result?.status === 'installing') setUpdate(null);
+      else showNotice(result?.status === 'busy' ? t.update.busy : t.update.permissionNeeded);
+    } catch {
+      showNotice(t.update.failed);
+    }
+    setUpdatePercent(null);
+  }, [showNotice, t.update, update]);
+
+  const postponeUpdate = useCallback(() => {
+    if (update) snoozeUpdate(update.version);
+    setUpdate(null);
+  }, [update]);
+
   const confirmIdentity = useCallback(async () => {
     if (authenticatingRef.current) return false;
     authenticatingRef.current = true;
@@ -130,10 +187,30 @@ export default function App() {
     recorder.updateSettings({ lockLibrary: !recorder.settings.lockLibrary });
   }, [confirmIdentity, recorder]);
 
-  const handleToggleFloatingControls = useCallback(async () => {
-    const ok = await recorder.setFloatingControls(!recorder.settings.floatingControls);
-    if (!ok) showNotice(t.settings.overlayDenied);
-  }, [recorder, showNotice, t.settings.overlayDenied]);
+  const handleToggleOverlay = useCallback(
+    async (key: 'floatingControls' | 'cameraBubble') => {
+      const ok = await recorder.setOverlay(key, !recorder.settings[key]);
+      if (!ok) showNotice(t.settings.overlayDenied);
+    },
+    [recorder, showNotice, t.settings.overlayDenied],
+  );
+
+  const handleEdit = useCallback(
+    async (request: EditRequest) => {
+      const ok = await recorder.editRecordings(request);
+      showNotice(ok ? t.recordings.editedNotice : t.recordings.editFailedNotice);
+      if (ok) setSelectedId(null);
+    },
+    [recorder, showNotice, t.recordings],
+  );
+
+  const handleExportGif = useCallback(
+    async (id: string, startMs: number, endMs: number) => {
+      const ok = await recorder.exportGif(id, startMs, endMs);
+      showNotice(ok ? t.recordings.gifSavedNotice : t.recordings.gifFailedNotice);
+    },
+    [recorder, showNotice, t.recordings],
+  );
 
   const handleSaveToGallery = useCallback(
     async (id: string) => {
@@ -226,6 +303,7 @@ export default function App() {
             locale={locale}
             recordings={recorder.recordings}
             trash={recorder.trash}
+            onMerge={isAndroidApp ? handleEdit : undefined}
             onRestore={(id) => void recorder.restoreRecording(id)}
             onPurge={(id) => void recorder.purgeRecording(id)}
             isLoading={recorder.isLoadingRecordings}
@@ -250,8 +328,10 @@ export default function App() {
             recordings={recorder.recordings}
             events={recorder.events}
             onUpdateSettings={recorder.updateSettings}
-            onToggleFloatingControls={() => void handleToggleFloatingControls()}
+            onToggleOverlay={(key) => void handleToggleOverlay(key)}
             onToggleLibraryLock={() => void handleToggleLibraryLock()}
+            appVersion={appVersion}
+            onCheckForUpdate={appVersion ? () => void checkForUpdate() : undefined}
           />
         )}
       </div>
@@ -264,6 +344,17 @@ export default function App() {
         isRecording={isRecordingActive}
       />
 
+      {/* Never interrupts a recording; the dialog appears once the recorder is idle again. */}
+      {update && recorder.state === 'idle' && (
+        <UpdateDialog
+          t={t}
+          update={update}
+          percent={updatePercent}
+          onUpdate={() => void installUpdate()}
+          onLater={postponeUpdate}
+        />
+      )}
+
       <RecordingsPlaybackModal
         recording={libraryLocked ? null : selectedRecording}
         t={t}
@@ -271,6 +362,8 @@ export default function App() {
         onClose={closePlayback}
         onRename={(id, title) => void handleRename(id, title)}
         onTrim={isAndroidApp ? handleTrim : undefined}
+        onEdit={isAndroidApp ? handleEdit : undefined}
+        onExportGif={isAndroidApp ? handleExportGif : undefined}
         onSaveToGallery={isAndroidApp ? (id) => void handleSaveToGallery(id) : undefined}
         onLoadUrl={recorder.loadRecordingObjectUrl}
         onShare={(meta) => void handleShareRecording(meta)}
