@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, EyeOff, Images, Minimize2, Pencil, Scissors, Share2, Trash2, X } from 'lucide-react';
+import { Captions, Check, Download, EyeOff, Images, Minimize2, Pencil, Scissors, Share2, Trash2, X } from 'lucide-react';
 import { formatBytes, formatDuration, formatRecordingDate } from '../recorder/config';
-import type { EditRequest, HiddenRegion, RecordingMetadata } from '../recorder/types';
+import type { CaptionApi, EditRequest, HiddenRegion, RecordingMetadata } from '../recorder/types';
+import { CaptionsPanel } from './CaptionsPanel';
 import { EditActions, RegionPicker } from './EditPanels';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
 
@@ -20,6 +21,7 @@ interface RecordingsPlaybackModalProps {
   onSaveToGallery?: (id: string) => void;
   onEdit?: (request: EditRequest) => Promise<void>;
   onExportGif?: (id: string, startMs: number, endMs: number) => Promise<void>;
+  captionApi?: CaptionApi;
 }
 
 const COMPRESS_PRESETS = [
@@ -43,8 +45,9 @@ export function RecordingsPlaybackModal({
   onSaveToGallery,
   onEdit,
   onExportGif,
+  captionApi,
 }: RecordingsPlaybackModalProps) {
-  const [tool, setTool] = useState<'hide' | 'compress' | null>(null);
+  const [tool, setTool] = useState<'hide' | 'compress' | 'captions' | null>(null);
   const [region, setRegion] = useState<HiddenRegion | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [draftTitle, setDraftTitle] = useState<string | null>(null);
@@ -263,6 +266,26 @@ export function RecordingsPlaybackModal({
             />
           )}
 
+          {tool === 'captions' && onEdit && captionApi && (
+            <CaptionsPanel
+              t={t}
+              locale={locale}
+              recordingId={recording.id}
+              api={captionApi}
+              onSeek={(ms) => {
+                if (videoRef.current) videoRef.current.currentTime = ms / 1000;
+              }}
+              onBurn={(captions) =>
+                onEdit({
+                  ids: [recording.id],
+                  title: `${recording.title} (${t.captions.title})`,
+                  captions,
+                })
+              }
+              onClose={closeTool}
+            />
+          )}
+
           {tool === 'compress' && onEdit && (
             <EditActions
               t={t}
@@ -439,6 +462,16 @@ export function RecordingsPlaybackModal({
                   <EyeOff className="h-3.5 w-3.5" strokeWidth={2} />
                   <span>{t.actions.hideArea}</span>
                 </button>
+                {captionApi && recording.hasAudioTrack && (
+                  <button
+                    type="button"
+                    onClick={() => setTool('captions')}
+                    className={secondaryButton}
+                  >
+                    <Captions className="h-3.5 w-3.5" strokeWidth={2} />
+                    <span>{t.captions.title}</span>
+                  </button>
+                )}
               </>
             )}
             {onTrim && !trimRange && !tool && recording.durationMs > MIN_TRIM_MS * 2 && (

@@ -5,10 +5,18 @@
     <string name="tile_record">Record screen</string>
     <string name="package_name">com.alking.cameraai</string>
     <string name="custom_url_scheme">com.alking.cameraai</string>
-    <string name="control_move">Move controls</string>
     <string name="control_pause">Pause</string>
     <string name="control_resume">Resume</string>
     <string name="control_draw">Draw on screen</string>
     <string name="control_stop">Stop recording</string>
     <string name="control_camera">Camera preview</string>
+    <string name="control_start">Start recording</string>
+    <string name="control_close">Minimize panel</string>
+    <string name="panel_title">Alking Screen controls</string>
+    <string name="panel_idle">Ready</string>
+    <string name="panel_recording">Recording</string>
+    <string name="panel_paused">Paused</string>
+    <string name="panel_saving">Saving…</string>
+    <string name="panel_notification">Tap the floating icon to record</string>
+    <string name="panel_hide">Hide until the app opens</string>
 </resources>

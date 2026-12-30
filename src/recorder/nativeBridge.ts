@@ -1,5 +1,7 @@
 import type {
   AudioSourceKind,
+  Caption,
+  CaptionLanguage,
   EditRequest,
   RecorderEngineKind,
   ScreenRecorderSettings,
@@ -74,6 +76,22 @@ export interface AlkingScreenRecorderNativePlugin {
   restoreRecording?(options: { id: string }): Promise<{ restored: boolean }>;
   purgeRecording?(options: { id: string }): Promise<{ purged: boolean }>;
   editRecording?(options: EditRequest): Promise<{ file: NativeRecordingFile }>;
+  getCaptions?(options: { id: string }): Promise<{
+    captions: Caption[];
+    modelReady: boolean;
+    modelBytes: number;
+  }>;
+  saveCaptions?(options: { id: string; captions: Caption[] }): Promise<void>;
+  transcribeRecording?(options: {
+    id: string;
+    language: CaptionLanguage;
+  }): Promise<{ captions: Caption[] }>;
+  cancelCaptions?(): Promise<void>;
+  shareCaptions?(options: { id: string; srt: string }): Promise<void>;
+  addListener?(
+    eventName: 'captionProgress',
+    listener: (payload: { stage: 'download' | 'transcribe'; percent: number }) => void,
+  ): Promise<PluginListenerHandle>;
   exportGif?(options: { id: string; startMs: number; endMs: number }): Promise<{ saved: boolean }>;
   installUpdate?(options: {
     url: string;

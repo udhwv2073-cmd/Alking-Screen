@@ -15,6 +15,7 @@ import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -32,7 +33,7 @@ import kotlin.math.roundToInt
 /** A rectangle to hide, as fractions of the displayed frame measured from its top left. */
 internal data class HiddenRegion(val left: Float, val top: Float, val width: Float, val height: Float)
 
-/** Re-encodes recordings for compressing, merging and hiding an area. Sources are never modified. */
+/** Re-encodes recordings for compressing, merging, hiding an area and adding captions. Sources are never modified. */
 @OptIn(UnstableApi::class)
 internal object RecordingEditor {
     private const val DEFAULT_BITRATE = 8_000_000
@@ -70,13 +71,15 @@ internal object RecordingEditor {
         shortSide: Int?,
         bitrate: Int?,
         hidden: HiddenRegion?,
+        captions: List<Caption>,
         onDone: (Exception?) -> Unit
     ) {
         val probes = sources.map(::probe)
         val (width, height) = outputSize(probes[0].width, probes[0].height, shortSide)
         val videoEffects = listOfNotNull<Effect>(
             hidden?.let(::MosaicEffect),
-            Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT)
+            Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
+            if (captions.isEmpty()) null else OverlayEffect(listOf(CaptionOverlay(captions, width, height)))
         )
         val items = sources.map { file ->
             EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(file)))

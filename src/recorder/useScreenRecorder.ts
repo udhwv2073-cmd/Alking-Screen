@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildRecorderCapabilities,
   DEFAULT_RECORDER_SETTINGS,
@@ -29,7 +29,11 @@ import {
   type RecorderTransitionEvent,
 } from './stateMachine';
 import { generateVideoThumbnail } from './thumbnail';
+import { toSrt } from './captions';
 import type {
+  Caption,
+  CaptionApi,
+  CaptionLanguage,
   EditRequest,
   RecorderLifecycleEvent,
   RecordingMetadata,
@@ -137,6 +141,7 @@ export function useScreenRecorder() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [recordings, setRecordings] = useState<RecordingMetadata[]>([]);
   const [trash, setTrash] = useState<RecordingMetadata[]>([]);
+  const [captionProgress, setCaptionProgress] = useState<CaptionApi['progress']>(null);
   const [isLoadingRecordings, setIsLoadingRecordings] = useState(true);
   const [recordingsError, setRecordingsError] = useState<string | null>(null);
   const [recentlyCompletedRecording, setRecentlyCompletedRecording] =
@@ -444,6 +449,11 @@ export function useScreenRecorder() {
         plugin.addListener?.('audioWarning', (payload) => {
           if (disposed) return;
           appendEvent('audio', payload.message);
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('captionProgress', (payload) => {
+          if (!disposed) setCaptionProgress(payload);
         }),
       );
       void addSafe(
@@ -1044,6 +1054,29 @@ export function useScreenRecorder() {
     [mutateLibrary],
   );
 
+  const captionActions = useMemo(() => {
+    const plugin = () => {
+      const { plugin: native } = detectNativeRecorderBridge();
+      if (!native?.transcribeRecording) throw new Error('Captions are unavailable.');
+      return native;
+    };
+    return {
+      load: async (id: string) => plugin().getCaptions!({ id }),
+      transcribe: async (id: string, language: CaptionLanguage) => {
+        setCaptionProgress(null);
+        return (await plugin().transcribeRecording!({ id, language })).captions;
+      },
+      cancel: () => void plugin().cancelCaptions?.(),
+      save: async (id: string, captions: Caption[]) => plugin().saveCaptions!({ id, captions }),
+      share: async (id: string, captions: Caption[]) =>
+        plugin().shareCaptions!({ id, srt: toSrt(captions) }),
+    };
+  }, []);
+  const captionApi = useMemo<CaptionApi>(
+    () => ({ ...captionActions, progress: captionProgress }),
+    [captionActions, captionProgress],
+  );
+
   const exportGif = useCallback(
     (id: string, startMs: number, endMs: number) =>
       mutateLibrary(async () => {
@@ -1162,6 +1195,7 @@ export function useScreenRecorder() {
     purgeRecording,
     setOverlay,
     editRecordings,
+    captionApi,
     exportGif,
     authenticate,
     saveRecordingToGallery,

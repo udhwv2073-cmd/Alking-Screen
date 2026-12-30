@@ -41,6 +41,8 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
+import org.json.JSONException
 
 /**
  * Capacitor Android plugin connecting the dedicated Alking Screen Recorder UI
@@ -139,6 +141,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
         private const val MAX_THUMBNAIL_BASE64_CHARS = 48_000
         private const val MAX_TITLE_CHARS = 80
         private const val MIN_TRIM_MS = 500L
+        private val CAPTION_LANGUAGES = setOf("ar", "de", "en")
         private const val TRASH_RETENTION_MS = 30L * 24L * 60L * 60L * 1000L
     }
 
@@ -150,6 +153,9 @@ class AlkingScreenRecorderPlugin : Plugin() {
     private var stopTimeoutRunnable: Runnable? = null
     private var isEditing = false
     private val isUpdating = AtomicBoolean(false)
+    private val isTranscribing = AtomicBoolean(false)
+    @Volatile
+    private var cancelTranscription = false
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun load() {
@@ -309,10 +315,11 @@ class AlkingScreenRecorderPlugin : Plugin() {
         launchSystemCaptureConsent(call)
     }
 
-    /** Mirrors UI settings natively so the Quick Settings tile can use them without the WebView. */
+    /** Mirrors UI settings natively for the Quick Settings tile and the floating panel. */
     @PluginMethod
     fun saveSettings(call: PluginCall) {
         RecorderStore.saveSettings(context, call.data)
+        FloatingPanelService.sync(context)
         call.resolve()
     }
 
@@ -659,10 +666,11 @@ class AlkingScreenRecorderPlugin : Plugin() {
                 it.optDouble("width").toFloat(), it.optDouble("height").toFloat()
             )
         }
+        val captions = call.getArray("captions")?.let(Caption::listFromJson).orEmpty()
         val title = call.getString("title").orEmpty().trim().take(MAX_TITLE_CHARS)
         mainHandler.post {
             // Recording and editing would compete for the same hardware encoder.
-            if (isEditing || ScreenRecordForegroundService.currentState != "idle") {
+            if (isEditing || isTranscribing.get() || ScreenRecordForegroundService.currentState != "idle") {
                 call.reject("Another recording or edit is in progress.", "edit_busy")
                 return@post
             }
@@ -671,7 +679,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
             try {
                 val free = StatFs(getRecordingsDirectory().path).availableBytes
                 check(free > files.sumOf { it.length() }) { "Not enough storage" }
-                RecordingEditor.start(context, files, temp, shortSide, call.getInt("bitrate"), region) { error ->
+                RecordingEditor.start(context, files, temp, shortSide, call.getInt("bitrate"), region, captions) { error ->
                     isEditing = false
                     if (error != null || !runOnIoExecutor { finishEdit(call, files, temp, title, shortSide != null) }) {
                         temp.delete()
@@ -704,6 +712,106 @@ class AlkingScreenRecorderPlugin : Plugin() {
         if (title.isNotEmpty()) RecorderStore.update(context, id, "title", title)
         val meta = inspectVideoFile(target)
         mainHandler.post { call.resolve(JSObject().put("file", meta)) }
+    }
+
+    @PluginMethod
+    fun getCaptions(call: PluginCall) = withRecordingFile(call) { file ->
+        val saved = RecorderStore.entry(context, file.nameWithoutExtension).optString("captions")
+        val captions = try {
+            JSONArray(saved.ifEmpty { "[]" })
+        } catch (_: JSONException) {
+            JSONArray()
+        }
+        call.resolve(
+            JSObject()
+                .put("captions", captions)
+                .put("modelReady", SpeechCaptions.isModelReady(context))
+                .put("modelBytes", SpeechCaptions.modelBytes)
+        )
+    }
+
+    @PluginMethod
+    fun saveCaptions(call: PluginCall) = withRecordingFile(call) { file ->
+        val captions = Caption.listFromJson(call.getArray("captions") ?: JSArray())
+        storeCaptions(file, captions)
+        call.resolve()
+    }
+
+    private fun storeCaptions(file: File, captions: List<Caption>) =
+        RecorderStore.update(context, file.nameWithoutExtension, "captions", Caption.listToJson(captions).toString())
+
+    /** Downloads the speech model when needed, then turns speech into captions on the device. */
+    @PluginMethod
+    fun transcribeRecording(call: PluginCall) {
+        val file = resolveRecordingFile(call.getString("id"))
+        if (file == null || !file.isFile) {
+            call.reject("Invalid recording identifier.", "invalid_recording_id")
+            return
+        }
+        val language = call.getString("language").orEmpty().takeIf { it in CAPTION_LANGUAGES }.orEmpty()
+        if (isEditing || ScreenRecordForegroundService.currentState != "idle" ||
+            !isTranscribing.compareAndSet(false, true)
+        ) {
+            call.reject("Another recording or edit is in progress.", "edit_busy")
+            return
+        }
+        cancelTranscription = false
+        Thread({
+            try {
+                SpeechCaptions.downloadModel(context, captionProgress("download"))
+                val captions = SpeechCaptions.transcribe(
+                    context, file, language, { cancelTranscription }, captionProgress("transcribe")
+                )
+                storeCaptions(file, captions)
+                call.resolve(JSObject().put("captions", Caption.listToJson(captions)))
+            } catch (_: Throwable) {
+                // Also covers a missing native library on unsupported processors.
+                call.reject("Unable to create captions.", "captions_failed")
+            } finally {
+                isTranscribing.set(false)
+            }
+        }, "AlkingCaptions").start()
+    }
+
+    private fun captionProgress(stage: String): (Int) -> Unit {
+        var last = -1
+        return { percent ->
+            check(!cancelTranscription) { "Cancelled" }
+            if (percent != last) {
+                last = percent
+                val payload = JSObject().put("stage", stage).put("percent", percent)
+                mainHandler.post { notifyListeners("captionProgress", payload) }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun cancelCaptions(call: PluginCall) {
+        cancelTranscription = true
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun shareCaptions(call: PluginCall) = withRecordingFile(call) { source ->
+        val directory = File(context.externalCacheDir, "captions").apply { mkdirs() }
+        val name = RecordingGallery.safeFileName(RecorderStore.titleOf(context, source), source.nameWithoutExtension)
+        val file = File(directory, "$name.srt")
+        file.writeText(call.getString("srt").orEmpty())
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/x-subrip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        mainHandler.post {
+            try {
+                activity.startActivity(Intent.createChooser(intent, name))
+                call.resolve()
+            } catch (_: Exception) {
+                call.reject("Unable to share the captions.", "share_failed")
+            }
+        }
     }
 
     /** Saves up to ten seconds as an animated GIF in the gallery. */
@@ -769,7 +877,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
                 }
                 mainHandler.post {
                     // Installing closes the app, which would cut off a recording or an edit.
-                    if (isEditing || ScreenRecordForegroundService.currentState != "idle") {
+                    if (isEditing || isTranscribing.get() || ScreenRecordForegroundService.currentState != "idle") {
                         call.resolve(JSObject().put("status", "busy"))
                         return@post
                     }

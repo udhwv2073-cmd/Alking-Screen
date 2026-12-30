@@ -5,9 +5,6 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 
 /** Downloads a published release and hands it to Android's own installer, which asks the user. */
 internal object UpdateInstaller {
@@ -21,46 +18,20 @@ internal object UpdateInstaller {
     /** Blocking. Throws unless the file matches [sha256] and is a newer build of this app. */
     fun download(context: Context, url: String, sha256: String, onProgress: (Int) -> Unit): File {
         require(isTrustedRequest(url, sha256))
-        val directory = File(context.externalCacheDir, "updates")
-        directory.mkdirs()
-        val target = File(directory, "update.apk")
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            check(connection.responseCode == HttpURLConnection.HTTP_OK) { "HTTP ${connection.responseCode}" }
-            val total = connection.contentLength.toLong()
-            val digest = MessageDigest.getInstance("SHA-256")
-            var received = 0L
-            var lastPercent = -1
-            connection.inputStream.use { input ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        received += count
-                        check(received <= MAX_BYTES) { "Update is too large" }
-                        digest.update(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                        val percent = if (total > 0) (received * 100 / total).toInt() else 0
-                        if (percent != lastPercent) {
-                            lastPercent = percent
-                            onProgress(percent)
-                        }
-                    }
-                }
+        val target = File(File(context.externalCacheDir, "updates"), "update.apk")
+        var lastPercent = -1
+        VerifiedDownload.fetch(url, target, sha256, MAX_BYTES) { received, total ->
+            val percent = if (total > 0) (received * 100 / total).toInt() else 0
+            if (percent != lastPercent) {
+                lastPercent = percent
+                onProgress(percent)
             }
-            val actual = digest.digest().joinToString("") { "%02x".format(it) }
-            check(actual == sha256) { "Checksum mismatch" }
-            check(isNewerBuildOfThisApp(context, target)) { "Not a newer build of this app" }
-            return target
-        } catch (ex: Exception) {
-            target.delete()
-            throw ex
-        } finally {
-            connection.disconnect()
         }
+        if (!isNewerBuildOfThisApp(context, target)) {
+            target.delete()
+            error("Not a newer build of this app")
+        }
+        return target
     }
 
     // Android itself also refuses an update that is not signed with the installed app's key.

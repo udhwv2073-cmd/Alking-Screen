@@ -2,7 +2,8 @@
   Merge these entries into android/app/src/main/AndroidManifest.xml
   after running `npx cap add android`.
   Also copy native/android/file_paths.xml to android/app/src/main/res/xml/file_paths.xml,
-  ic_tile_record.xml to res/drawable/, and define the `tile_record` and `control_*` strings.
+  ic_tile_record.xml and ic_panel_*.xml to res/drawable/, and define the `tile_record`,
+  `control_*` and `panel_*` strings.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -12,6 +13,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only used when the user turns on floating controls. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- In-app updates from GitHub releases. Remove for a Google Play build, which must not update itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Only used when the user turns on the camera bubble. -->
@@ -28,6 +30,15 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone|camera" />
+
+        <service
+            android:name="com.alking.cameraai.recorder.FloatingPanelService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating icon that controls screen recording over other apps" />
+        </service>
 
         <service
             android:name="com.alking.cameraai.recorder.RecordTileService"

@@ -303,6 +303,11 @@ export default function App() {
             locale={locale}
             recordings={recorder.recordings}
             trash={recorder.trash}
+            onKeepInApp={
+              isAndroidApp && recorder.settings.saveToGallery && !recorder.settings.keepAppCopy
+                ? () => recorder.updateSettings({ keepAppCopy: true })
+                : undefined
+            }
             onMerge={isAndroidApp ? handleEdit : undefined}
             onRestore={(id) => void recorder.restoreRecording(id)}
             onPurge={(id) => void recorder.purgeRecording(id)}
@@ -364,6 +369,7 @@ export default function App() {
         onTrim={isAndroidApp ? handleTrim : undefined}
         onEdit={isAndroidApp ? handleEdit : undefined}
         onExportGif={isAndroidApp ? handleExportGif : undefined}
+        captionApi={isAndroidApp ? recorder.captionApi : undefined}
         onSaveToGallery={isAndroidApp ? (id) => void handleSaveToGallery(id) : undefined}
         onLoadUrl={recorder.loadRecordingObjectUrl}
         onShare={(meta) => void handleShareRecording(meta)}
