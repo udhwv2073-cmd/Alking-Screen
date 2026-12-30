@@ -3,6 +3,7 @@ import {
   isIndexedDBAvailable,
   openAlkingDatabase,
 } from '../studio/db.ts';
+import { TRASH_RETENTION_MS } from './config.ts';
 import type { RecordingMetadata } from './types.ts';
 import { findOrphanedBlobKeys, isValidRecordingMetadata } from './validation.ts';
 
@@ -38,6 +39,18 @@ export async function saveRecordingLocally(
 }
 
 export async function listLocalRecordings(): Promise<RecordingMetadata[]> {
+  return (await listAllLocalRecordings()).filter((item) => !item.deletedAt);
+}
+
+/** Lists the trash, removing recordings whose 30 days have passed. */
+export async function listLocalTrash(now = Date.now()): Promise<RecordingMetadata[]> {
+  const trash = (await listAllLocalRecordings()).filter((item) => item.deletedAt);
+  const isExpired = (item: RecordingMetadata) => now - item.deletedAt! > TRASH_RETENTION_MS;
+  for (const item of trash.filter(isExpired)) await deleteLocalRecording(item.id);
+  return trash.filter((item) => !isExpired(item)).sort((a, b) => b.deletedAt! - a.deletedAt!);
+}
+
+async function listAllLocalRecordings(): Promise<RecordingMetadata[]> {
   if (!isIndexedDBAvailable()) return [];
   const db = await openAlkingDatabase();
   return new Promise((resolve, reject) => {
@@ -68,19 +81,22 @@ export async function getLocalRecordingBlob(id: string): Promise<Blob | null> {
   });
 }
 
-export async function renameLocalRecording(id: string, title: string): Promise<void> {
+export async function updateLocalRecording(
+  id: string,
+  patch: Pick<Partial<RecordingMetadata>, 'title' | 'deletedAt'>,
+): Promise<void> {
   const db = await openAlkingDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(ALKING_DB_STORES.RECORDINGS_META, 'readwrite');
     const store = tx.objectStore(ALKING_DB_STORES.RECORDINGS_META);
     const request = store.get(id);
     request.onsuccess = () => {
-      if (request.result) store.put({ ...(request.result as RecordingMetadata), title });
+      if (request.result) store.put({ ...(request.result as RecordingMetadata), ...patch });
       else tx.abort();
     };
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to rename recording.'));
-    tx.onabort = () => reject(tx.error ?? new Error('Recording to rename was not found.'));
+    tx.onerror = () => reject(tx.error ?? new Error('Failed to update recording.'));
+    tx.onabort = () => reject(tx.error ?? new Error('Recording to update was not found.'));
   });
 }
 

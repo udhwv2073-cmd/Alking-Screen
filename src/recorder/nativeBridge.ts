@@ -31,6 +31,7 @@ export interface NativeRecordingFile {
   createdAt: number;
   thumbnailDataUrl?: string;
   savedToGallery?: boolean;
+  deletedAt?: number;
 }
 
 export interface PluginListenerHandle {
@@ -67,6 +68,11 @@ export interface AlkingScreenRecorderNativePlugin {
     startMs: number;
     endMs: number;
   }): Promise<{ file: NativeRecordingFile }>;
+  listTrash?(): Promise<{ files: NativeRecordingFile[] }>;
+  restoreRecording?(options: { id: string }): Promise<{ restored: boolean }>;
+  purgeRecording?(options: { id: string }): Promise<{ purged: boolean }>;
+  requestOverlayPermission?(): Promise<{ granted: boolean }>;
+  authenticate?(options: { title: string }): Promise<{ available: boolean; success: boolean }>;
   addListener?(
     eventName: 'gallerySaved',
     listener: (payload: { id: string; saved: boolean; appCopyDeleted: boolean }) => void,

@@ -1,4 +1,9 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="tile_record">Bildschirm aufnehmen</string>
+    <string name="control_move">Steuerung verschieben</string>
+    <string name="control_pause">Pause</string>
+    <string name="control_resume">Fortsetzen</string>
+    <string name="control_draw">Auf dem Bildschirm zeichnen</string>
+    <string name="control_stop">Aufnahme stoppen</string>
 </resources>

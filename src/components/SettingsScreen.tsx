@@ -20,6 +20,8 @@ interface SettingsScreenProps {
   recordings: RecordingMetadata[];
   events: RecorderLifecycleEvent[];
   onUpdateSettings: (patch: Partial<ScreenRecorderSettings>) => void;
+  onToggleFloatingControls: () => void;
+  onToggleLibraryLock: () => void;
 }
 
 const RESOLUTIONS: readonly RecordingResolution[] = ['720p', '1080p', '1440p', 'auto'];
@@ -35,6 +37,8 @@ export function SettingsScreen({
   recordings,
   events,
   onUpdateSettings,
+  onToggleFloatingControls,
+  onToggleLibraryLock,
 }: SettingsScreenProps) {
   const qualityLabel = (q: VideoQualityPreset) => {
     if (q === 'standard') return t.settings.qualityStandard;
@@ -245,6 +249,42 @@ export function SettingsScreen({
           />
         </div>
       </section>
+
+      {isAndroidNative && (
+        <section className="space-y-4 rounded-2xl border border-white/10 bg-[#0E1016] p-5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#98A0AD]">
+            {t.settings.controlsSection}
+          </h2>
+          <ToggleRow
+            label={t.settings.floatingControls}
+            description={t.settings.floatingControlsDesc}
+            checked={settings.floatingControls}
+            disabled={false}
+            onToggle={() => onToggleFloatingControls()}
+          />
+          <ToggleRow
+            label={t.settings.stopOnShake}
+            description={t.settings.stopOnShakeDesc}
+            checked={settings.stopOnShake}
+            disabled={false}
+            onToggle={() => onUpdateSettings({ stopOnShake: !settings.stopOnShake })}
+          />
+          <ToggleRow
+            label={t.settings.stopOnScreenOff}
+            description={t.settings.stopOnScreenOffDesc}
+            checked={settings.stopOnScreenOff}
+            disabled={false}
+            onToggle={() => onUpdateSettings({ stopOnScreenOff: !settings.stopOnScreenOff })}
+          />
+          <ToggleRow
+            label={t.settings.lockLibrary}
+            description={t.settings.lockLibraryDesc}
+            checked={settings.lockLibrary}
+            disabled={false}
+            onToggle={() => onToggleLibraryLock()}
+          />
+        </section>
+      )}
 
       {/* Storage summary */}
       <section className="rounded-2xl border border-white/10 bg-[#0E1016] p-5">

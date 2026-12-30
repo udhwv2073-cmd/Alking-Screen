@@ -12,6 +12,7 @@ import {
   formatRecordingDate,
   getFileExtensionForMime,
   selectSupportedMimeType,
+  trashDaysLeft,
 } from './config';
 import type { RecordingMetadata } from './types';
 
@@ -189,4 +190,11 @@ test('filterAndSortRecordings searches titles and sorts without mutating the inp
   assert.deepEqual(titles('', 'largest')[0], 'lesson 2');
   assert.deepEqual(titles('', 'oldest')[0], 'Lesson 10');
   assert.equal(items[0].title, 'Lesson 10');
+});
+
+test('trashDaysLeft counts down from 30 days and never goes negative', () => {
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(trashDaysLeft(0, 0), 30);
+  assert.equal(trashDaysLeft(0, 29.5 * day), 1);
+  assert.equal(trashDaysLeft(0, 40 * day), 0);
 });

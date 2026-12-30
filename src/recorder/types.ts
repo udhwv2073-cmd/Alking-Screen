@@ -39,6 +39,11 @@ export interface ScreenRecorderSettings {
   saveToGallery: boolean;
   /** Android only: when false, the app copy is deleted once the gallery copy is complete. */
   keepAppCopy: boolean;
+  /** Android only: ways to control a recording outside the app, and a lock for the library. */
+  stopOnShake: boolean;
+  stopOnScreenOff: boolean;
+  floatingControls: boolean;
+  lockLibrary: boolean;
 }
 
 export type RecorderEngineKind = 'web_display_media' | 'android_media_projection' | 'ios_replaykit';
@@ -107,6 +112,8 @@ export interface RecordingMetadata {
   thumbnailDataUrl?: string;
   nativeUri?: string;
   savedToGallery?: boolean;
+  /** Set while the recording is in the trash. */
+  deletedAt?: number;
 }
 
 export interface ActiveRecordingResult {

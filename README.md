@@ -66,11 +66,14 @@ Consent-based mobile and desktop screen recorder by **Alking.ai** (`com.alking.c
   - Microphone toggle + truthful Internal Audio capability status
 - **Local Recordings Library**:
   - Automatic frame thumbnails, duration, formatted capture date/time, resolution, file size, orientation, and active audio indicators
-  - Local playback modal (`RecordingsPlaybackModal`), native/Web Share (`Share`), local browser download (`Download`), and 2-step deletion confirmation
+  - Local playback modal (`RecordingsPlaybackModal`), native/Web Share (`Share`), local browser download (`Download`), and 2-step deletion confirmation into a 30-day trash
   - Explicit loading skeleton, empty-library CTA, error alert with retry, and storage-usage totals
   - Rename, search, and sort recordings; lossless trimming on Android (saved as a new clip)
 - **Android Gallery Copies**: Recordings are copied automatically to `Movies/Alking Screen`, where they survive uninstalling. The automatic copy can be turned off, and an option keeps only the gallery copy to save space.
 - **Quick Settings Tile**: Start or stop a recording from the Android notification shade with the last app settings (system consent is still requested every time).
+- **Controls Outside the App (Android, all off by default)**: Floating pause / draw / stop buttons, shake to stop, and stop on screen lock. Floating buttons are visible in the recorded video.
+- **Trash**: Deleted recordings stay restorable for 30 days.
+- **Library Lock (Android)**: Asks for the device fingerprint, PIN, or pattern before showing recordings. It guards the app screen only; files are not encrypted and gallery copies stay visible.
 - **Recording Limits**: Optional maximum duration (5 / 15 / 30 / 60 minutes) and an estimate of the recording time left.
 - **Internationalization & RTL**: Complete **English (`en`)**, **German (`de`)**, and **Arabic (`ar`)** UI translations with automatic document `dir="rtl"` and `lang` synchronization.
 - **Session Diagnostics & Privacy Guarantees**: Live recorder lifecycle log, capability matrix, low-storage warnings (`< 150 MB`), and zero silent uploads.
@@ -252,6 +255,19 @@ npx cap open android
 
 ---
 
+### Signed release build
+
+Release signing reads environment variables, so keys never enter the repository. Create a keystore once, keep a backup outside the project, and set:
+
+- `ALKING_KEYSTORE_FILE`: absolute path to the keystore
+- `ALKING_KEYSTORE_PASSWORD`, `ALKING_KEY_ALIAS`, `ALKING_KEY_PASSWORD`
+
+Then run `./gradlew bundleRelease` for Google Play or `./gradlew assembleRelease` for an APK. Without these variables the release build is unsigned.
+
+Every pull request runs type checks, tests, and an Android debug build through `.github/workflows/ci.yml`.
+
+---
+
 ## 10. Permissions
 
 Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/AndroidManifest.permissions.xml`):
@@ -261,6 +277,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_MEDIA_PROJECTION` | Required by Android to keep screen projection alive reliably in a visible foreground service |
 | `FOREGROUND_SERVICE_MICROPHONE` & `RECORD_AUDIO` | Requested explicitly when microphone or device-audio recording is enabled; gracefully falls back to video-only capture if denied |
 | `WRITE_EXTERNAL_STORAGE` (Android 9 and older only) | Saves gallery copies; newer versions need no storage permission |
+| `SYSTEM_ALERT_WINDOW` | Shows floating controls; requested only when the user turns them on |
 | `POST_NOTIFICATIONS` | Displays active recording status and Pause / Resume / Stop actions in Android's notification shade (Android 13+) |
 | `INTERNET` | Standard Capacitor WebView local-host bridge allowance |
 

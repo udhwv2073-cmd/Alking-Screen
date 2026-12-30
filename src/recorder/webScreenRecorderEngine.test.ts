@@ -64,6 +64,10 @@ const DEFAULT_SETTINGS: ScreenRecorderSettings = {
   maxDurationMinutes: 0,
   saveToGallery: true,
   keepAppCopy: true,
+  stopOnShake: false,
+  stopOnScreenOff: false,
+  floatingControls: false,
+  lockLibrary: false,
 };
 
 function installMockBrowserAPIs(options: {

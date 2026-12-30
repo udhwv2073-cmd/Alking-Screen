@@ -17,6 +17,7 @@ import {
   formatDuration,
   formatRecordingDate,
 } from '../recorder/config';
+import { TrashPanel } from './TrashPanel';
 import type { RecordingMetadata, RecordingSort } from '../recorder/types';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
 
@@ -24,6 +25,9 @@ interface RecordingsScreenProps {
   t: TranslationDictionary;
   locale: Locale;
   recordings: RecordingMetadata[];
+  trash: RecordingMetadata[];
+  onRestore: (id: string) => void;
+  onPurge: (id: string) => void;
   isLoading: boolean;
   loadError: string | null;
   onRetryLoad: () => void;
@@ -40,6 +44,9 @@ export function RecordingsScreen({
   t,
   locale,
   recordings,
+  trash,
+  onRestore,
+  onPurge,
   isLoading,
   loadError,
   onRetryLoad,
@@ -366,6 +373,8 @@ export function RecordingsScreen({
           </div>
         </div>
       )}
+
+      <TrashPanel t={t} items={trash} onRestore={onRestore} onPurge={onPurge} />
     </main>
   );
 }

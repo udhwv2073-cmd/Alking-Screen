@@ -46,6 +46,9 @@ export interface TranslationDictionary {
     save: string;
     saveToGallery: string;
     trim: string;
+    restore: string;
+    deleteForever: string;
+    unlock: string;
   };
   states: Record<ScreenRecorderState, string>;
   home: {
@@ -122,6 +125,10 @@ export interface TranslationDictionary {
     trimming: string;
     trimmedNotice: string;
     trimFailedNotice: string;
+    trashTitle: string;
+    trashHint: string;
+    daysLeft: string;
+    unlockTitle: string;
   };
   settings: {
     title: string;
@@ -167,6 +174,17 @@ export interface TranslationDictionary {
     saveToGalleryDesc: string;
     deleteAppCopy: string;
     deleteAppCopyDesc: string;
+    controlsSection: string;
+    floatingControls: string;
+    floatingControlsDesc: string;
+    stopOnShake: string;
+    stopOnShakeDesc: string;
+    stopOnScreenOff: string;
+    stopOnScreenOffDesc: string;
+    lockLibrary: string;
+    lockLibraryDesc: string;
+    lockUnavailable: string;
+    overlayDenied: string;
   };
 }
 
@@ -202,6 +220,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       save: 'Save',
       saveToGallery: 'Save to gallery',
       trim: 'Trim',
+      restore: 'Restore',
+      deleteForever: 'Delete forever',
+      unlock: 'Unlock',
     },
     states: {
       idle: 'Ready to record',
@@ -263,7 +284,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       sharedNotice: 'Recording shared.',
       downloadedNotice: 'Recording downloaded locally.',
       shareFailedNotice: 'Sharing was cancelled or unavailable.',
-      deletedNotice: 'Recording deleted.',
+      deletedNotice: 'Moved to the trash for 30 days.',
       deleteFailedNotice: 'Unable to delete recording.',
       playbackUnavailable: 'Playback is unavailable for this recording on this device.',
       loadingPlayback: 'Preparing video playback…',
@@ -284,7 +305,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       inGallery: 'In gallery',
       gallerySavedNotice: 'Saved to the gallery (Movies/Alking Screen).',
       galleryFailedNotice: 'Could not save to the gallery. Check free space and permission.',
-      deletedKeptInGallery: 'Removed from the app. The gallery copy remains.',
+      deletedKeptInGallery: 'Moved to the trash. The gallery copy remains.',
       renameFailedNotice: 'Unable to rename recording.',
       trimStart: 'Start',
       trimEnd: 'End',
@@ -293,6 +314,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trimming: 'Trimming…',
       trimmedNotice: 'Trimmed clip saved.',
       trimFailedNotice: 'Unable to trim this recording.',
+      trashTitle: 'Trash',
+      trashHint: 'Deleted recordings can be restored for 30 days. They still use storage until then.',
+      daysLeft: 'days left',
+      unlockTitle: 'Unlock recordings',
     },
     settings: {
       title: 'Settings',
@@ -341,6 +366,17 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       saveToGalleryDesc: 'Copies each recording to Movies/Alking Screen, where it survives uninstalling. Backup apps such as Google Photos may upload it.',
       deleteAppCopy: 'Keep only the gallery copy',
       deleteAppCopyDesc: 'Saves space: once the gallery copy is complete, new recordings disappear from this app.',
+      controlsSection: 'Controls & privacy',
+      floatingControls: 'Floating controls',
+      floatingControlsDesc: 'Pause, draw, and stop on top of any app. The buttons also appear in the video.',
+      stopOnShake: 'Shake to stop',
+      stopOnShakeDesc: 'Shake the phone three times to finish and save.',
+      stopOnScreenOff: 'Stop when the screen locks',
+      stopOnScreenOffDesc: 'Finishes and saves as soon as the screen turns off.',
+      lockLibrary: 'Lock recordings',
+      lockLibraryDesc: 'Asks for your fingerprint, PIN, or pattern to open the list. Gallery copies are not locked.',
+      lockUnavailable: 'Set a screen lock on this device first.',
+      overlayDenied: 'Allow "display over other apps" to use floating controls.',
     },
   },
   de: {
@@ -374,6 +410,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       save: 'Sichern',
       saveToGallery: 'In Galerie speichern',
       trim: 'Zuschneiden',
+      restore: 'Wiederherstellen',
+      deleteForever: 'Endgültig löschen',
+      unlock: 'Entsperren',
     },
     states: {
       idle: 'Bereit zur Aufnahme',
@@ -435,7 +474,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       sharedNotice: 'Aufnahme geteilt.',
       downloadedNotice: 'Aufnahme lokal heruntergeladen.',
       shareFailedNotice: 'Teilen abgebrochen oder nicht verfügbar.',
-      deletedNotice: 'Aufnahme gelöscht.',
+      deletedNotice: 'Für 30 Tage in den Papierkorb verschoben.',
       deleteFailedNotice: 'Aufnahme konnte nicht gelöscht werden.',
       playbackUnavailable: 'Die Wiedergabe dieser Aufnahme ist auf diesem Gerät nicht verfügbar.',
       loadingPlayback: 'Wiedergabe wird vorbereitet…',
@@ -456,7 +495,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       inGallery: 'In Galerie',
       gallerySavedNotice: 'In der Galerie gespeichert (Movies/Alking Screen).',
       galleryFailedNotice: 'Speichern in der Galerie fehlgeschlagen. Speicherplatz und Berechtigung prüfen.',
-      deletedKeptInGallery: 'Aus der App entfernt. Die Kopie in der Galerie bleibt.',
+      deletedKeptInGallery: 'In den Papierkorb verschoben. Die Kopie in der Galerie bleibt.',
       renameFailedNotice: 'Umbenennen fehlgeschlagen.',
       trimStart: 'Anfang',
       trimEnd: 'Ende',
@@ -465,6 +504,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trimming: 'Wird geschnitten…',
       trimmedNotice: 'Zugeschnittener Clip gespeichert.',
       trimFailedNotice: 'Zuschneiden fehlgeschlagen.',
+      trashTitle: 'Papierkorb',
+      trashHint: 'Gelöschte Aufnahmen lassen sich 30 Tage lang wiederherstellen. Bis dahin belegen sie Speicher.',
+      daysLeft: 'Tage übrig',
+      unlockTitle: 'Aufnahmen entsperren',
     },
     settings: {
       title: 'Einstellungen',
@@ -513,6 +556,17 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       saveToGalleryDesc: 'Kopiert jede Aufnahme nach Movies/Alking Screen, wo sie eine Deinstallation übersteht. Backup-Apps wie Google Fotos können sie hochladen.',
       deleteAppCopy: 'Nur Galerie-Kopie behalten',
       deleteAppCopyDesc: 'Spart Speicher: Neue Aufnahmen verschwinden aus der App, sobald die Galerie-Kopie fertig ist.',
+      controlsSection: 'Steuerung & Datenschutz',
+      floatingControls: 'Schwebende Steuerung',
+      floatingControlsDesc: 'Pausieren, zeichnen und stoppen über jeder App. Die Tasten sind auch im Video sichtbar.',
+      stopOnShake: 'Schütteln zum Stoppen',
+      stopOnShakeDesc: 'Dreimal schütteln, um zu beenden und zu speichern.',
+      stopOnScreenOff: 'Beim Sperren des Bildschirms stoppen',
+      stopOnScreenOffDesc: 'Beendet und speichert, sobald der Bildschirm ausgeht.',
+      lockLibrary: 'Aufnahmen sperren',
+      lockLibraryDesc: 'Fragt nach Fingerabdruck, PIN oder Muster. Kopien in der Galerie sind nicht gesperrt.',
+      lockUnavailable: 'Richte zuerst eine Displaysperre ein.',
+      overlayDenied: 'Erlaube „Über anderen Apps einblenden“ für die schwebende Steuerung.',
     },
   },
   ar: {
@@ -546,6 +600,9 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       save: 'حفظ',
       saveToGallery: 'حفظ في المعرض',
       trim: 'قص',
+      restore: 'استعادة',
+      deleteForever: 'حذف نهائي',
+      unlock: 'فتح القفل',
     },
     states: {
       idle: 'جاهز للتسجيل',
@@ -607,7 +664,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       sharedNotice: 'تمت مشاركة التسجيل.',
       downloadedNotice: 'تم تنزيل التسجيل محليًا.',
       shareFailedNotice: 'تم إلغاء المشاركة أو غير متاحة.',
-      deletedNotice: 'تم حذف التسجيل.',
+      deletedNotice: 'نُقل إلى سلة المحذوفات لمدة 30 يومًا.',
       deleteFailedNotice: 'تعذر حذف التسجيل.',
       playbackUnavailable: 'تعذر تشغيل هذا التسجيل على هذا الجهاز.',
       loadingPlayback: 'جاري تجهيز التشغيل…',
@@ -628,7 +685,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       inGallery: 'في المعرض',
       gallerySavedNotice: 'تم الحفظ في المعرض، ألبوم Alking Screen.',
       galleryFailedNotice: 'تعذر الحفظ في المعرض. تحقق من المساحة والإذن.',
-      deletedKeptInGallery: 'حُذف من التطبيق، وبقيت نسخة المعرض.',
+      deletedKeptInGallery: 'نُقل إلى سلة المحذوفات، وبقيت نسخة المعرض.',
       renameFailedNotice: 'تعذرت إعادة التسمية.',
       trimStart: 'البداية',
       trimEnd: 'النهاية',
@@ -637,6 +694,10 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trimming: 'جاري القص…',
       trimmedNotice: 'تم حفظ المقطع المقصوص.',
       trimFailedNotice: 'تعذر قص هذا التسجيل.',
+      trashTitle: 'سلة المحذوفات',
+      trashHint: 'يمكن استعادة التسجيلات المحذوفة خلال 30 يومًا، وتبقى تشغل مساحة حتى ذلك الحين.',
+      daysLeft: 'يومًا متبقيًا',
+      unlockTitle: 'فتح قفل التسجيلات',
     },
     settings: {
       title: 'الإعدادات',
@@ -685,6 +746,17 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       saveToGalleryDesc: 'ينسخ كل تسجيل إلى ألبوم Alking Screen، فيبقى حتى بعد حذف التطبيق. قد ترفعه تطبيقات النسخ الاحتياطي مثل Google Photos.',
       deleteAppCopy: 'الاحتفاظ بنسخة المعرض فقط',
       deleteAppCopyDesc: 'يوفر المساحة: بعد اكتمال نسخة المعرض تختفي التسجيلات الجديدة من التطبيق.',
+      controlsSection: 'التحكم والخصوصية',
+      floatingControls: 'أزرار عائمة',
+      floatingControlsDesc: 'إيقاف مؤقت ورسم وإنهاء فوق أي تطبيق. تظهر الأزرار في الفيديو أيضًا.',
+      stopOnShake: 'الإيقاف بهز الهاتف',
+      stopOnShakeDesc: 'هز الهاتف ثلاث مرات لإنهاء التسجيل وحفظه.',
+      stopOnScreenOff: 'الإيقاف عند قفل الشاشة',
+      stopOnScreenOffDesc: 'ينهي التسجيل ويحفظه عند انطفاء الشاشة.',
+      lockLibrary: 'قفل التسجيلات',
+      lockLibraryDesc: 'يطلب البصمة أو الرمز أو النمط لفتح القائمة. نسخ المعرض غير مقفلة.',
+      lockUnavailable: 'فعّل قفل الشاشة على هذا الجهاز أولًا.',
+      overlayDenied: 'اسمح بالظهور فوق التطبيقات الأخرى لاستخدام الأزرار العائمة.',
     },
   },
 };

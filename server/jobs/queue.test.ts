@@ -21,6 +21,13 @@ async function waitForStatus(
   throw new Error(`Timed out waiting for job ${id} to reach ${expected.join('/')}`);
 }
 
+async function waitUntil(condition: () => boolean, timeoutMs = 3000) {
+  const start = Date.now();
+  while (!condition() && Date.now() - start < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 test('job queue runs handler, updates progress, and cleans temp dir', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'alking-qtest-'));
   const tempManager = new SecureTempManager(tmpRoot);
@@ -366,6 +373,7 @@ test('job queue enforces maxRetries policy and never auto-retries cancelled jobs
   const failedDone = await waitForStatus(queue, alwaysFail.id, ['failed']);
   assert.equal(failedDone.attempts, 3);
   assert.equal(failedDone.maxRetries, 2);
+  await waitUntil(() => queue.getStats().activeCount === 0);
   assert.equal(queue.getStats().activeCount, 0);
 
   // maxRetries: 1 with transient first failure -> succeeds on attempt 2.
@@ -390,6 +398,7 @@ test('job queue enforces maxRetries policy and never auto-retries cancelled jobs
   const cancelledAfter = queue.getJob(cancellable.id);
   assert.equal(cancelledAfter?.status, 'cancelled');
   assert.equal(cancelledAfter?.attempts, 1);
+  await waitUntil(() => queue.getStats().activeCount === 0);
   assert.equal(queue.getStats().activeCount, 0);
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
