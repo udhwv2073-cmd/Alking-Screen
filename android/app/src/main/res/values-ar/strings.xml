@@ -6,4 +6,5 @@
     <string name="control_resume">استئناف</string>
     <string name="control_draw">الرسم على الشاشة</string>
     <string name="control_stop">إيقاف التسجيل</string>
+    <string name="control_camera">معاينة الكاميرا</string>
 </resources>

@@ -1,12 +1,20 @@
 # Alking Screen Recorder — Architecture & Run Guide
 
+Developed by **Rashid** · **Alkinggame STUDIO**
+
 The project has been converted into a **dedicated mobile screen recorder** with all camera screens, photo capture controls, and AI camera features removed.
 
 ## 1. Current Platform & Bridge Strategy
 - **Web App Layer**: React 19 + TypeScript + Vite 8 + Tailwind CSS v4.
 - **Native Wrapper**: Capacitor (`capacitor.config.ts`) wrapping the compiled `dist/` bundle.
 - **Real Engines**:
-  - **Android (`native/android/`)**: `MediaProjection` + `ScreenRecordForegroundService` (foreground service notification with Pause/Resume/Stop actions, rotation listener, resolution scaling, low-storage guard, `MediaMetadataRetriever` thumbnails, `FileProvider` sharing).
+  - **Android (`native/android/`)**: `MediaProjection` + `ScreenRecordForegroundService` (foreground service notification with Pause/Resume/Stop actions, rotation listener, resolution scaling, low-storage guard, `MediaMetadataRetriever` thumbnails, `FileProvider` sharing). Supporting files:
+    - `InternalAudioRecorder.kt`: H.264 + AAC encoder used when device audio is on (Android 10+); `MediaRecorder` handles every other session and is the fallback.
+    - `SessionControls.kt`, `CameraBubble.kt`: floating buttons, drawing layer, shake or lock to stop, and the camera preview.
+    - `QuickRecord.kt`: Quick Settings tile and its consent screen.
+    - `RecordingGallery.kt`, `RecorderStore.kt`: public gallery copies, titles, audio source, and trash dates.
+    - `RecordingTrimmer.kt`, `RecordingEditor.kt`, `GifEncoder.kt`: lossless trim; Media3 compress, merge, and hide; GIF export.
+    - `UpdateInstaller.kt`: downloads a GitHub release, checks its SHA-256 and version, and opens Android's installer.
   - **iOS (`native/ios/`)**: `ReplayKit` (`RPSystemBroadcastPickerView`) + `BroadcastUploadExtension/SampleHandler.swift` (`AVAssetWriter` streaming directly into a shared App Group container, Darwin start/finish notifications, `AVAssetImageGenerator` thumbnails, low-storage guard). Pause/resume is honestly reported as unsupported on iOS.
   - **Desktop Web (`src/recorder/webScreenRecorderEngine.ts`)**: `getDisplayMedia` + `MediaRecorder` + optional Web Audio microphone mixing + IndexedDB storage with real canvas frame thumbnails. Mobile browsers honestly report that full-device capture requires the native Capacitor shell.
 
@@ -20,7 +28,7 @@ npm run build     # production bundle into dist/
 
 Run automated unit tests:
 ```bash
-npx --yes tsx --test src/recorder/config.test.ts src/recorder/stateMachine.test.ts src/i18n/translations.test.ts
+npm test
 ```
 
 ## 3. Build & Run on Android (Physical Device Required)
@@ -31,7 +39,7 @@ npx --yes tsx --test src/recorder/config.test.ts src/recorder/stateMachine.test.
    npm run build
    npx cap add android
    ```
-2. Copy `native/android/*.kt` into `android/app/src/main/java/com/alking/cameraai/recorder/`.
+2. Copy `native/android/*.kt` into `android/app/src/main/java/com/alking/cameraai/recorder/`. Both folders must stay identical; CI compares them.
 3. Merge `native/android/AndroidManifest.permissions.xml` into `android/app/src/main/AndroidManifest.xml`, configure a `FileProvider` path for `AlkingRecordings/`, and register `AlkingScreenRecorderPlugin` in `MainActivity.java`/`MainActivity.kt`.
 4. Sync & run:
    ```bash
@@ -60,7 +68,10 @@ npx --yes tsx --test src/recorder/config.test.ts src/recorder/stateMachine.test.
 ## 5. Physical-Device Testing Still Required
 - [ ] Real full-device capture while switching between apps on Android & iOS
 - [ ] Internal audio + microphone A/V sync across long recordings
-- [ ] Android `AudioPlaybackCaptureConfiguration` internal-audio pipeline on API 29+ (currently documented; `MediaRecorder` handles mic capture cleanly)
+- [ ] Android device-audio recording on API 29+, including pause and resume
+- [ ] Gallery copies, Quick Settings tile, floating controls, drawing, and camera bubble (portrait and landscape)
+- [ ] Compress, merge (with and without sound), hide area, and GIF export
+- [ ] In-app update from one signed release to the next
 - [ ] Screen rotation mid-recording and mid-session projection stop from system tray / red status bar
 - [ ] Low-storage warning and safe finalization
 - [ ] Permission denial and consent cancellation recovery

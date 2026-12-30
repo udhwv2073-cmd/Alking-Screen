@@ -43,6 +43,7 @@ export interface ScreenRecorderSettings {
   stopOnShake: boolean;
   stopOnScreenOff: boolean;
   floatingControls: boolean;
+  cameraBubble: boolean;
   lockLibrary: boolean;
 }
 
@@ -114,6 +115,23 @@ export interface RecordingMetadata {
   savedToGallery?: boolean;
   /** Set while the recording is in the trash. */
   deletedAt?: number;
+}
+
+/** Fractions of the displayed frame, measured from its top left. */
+export interface HiddenRegion {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface EditRequest {
+  ids: string[];
+  title: string;
+  /** Target size of the shorter side; set together with `bitrate` to compress. */
+  shortSide?: number;
+  bitrate?: number;
+  region?: HiddenRegion;
 }
 
 export interface ActiveRecordingResult {

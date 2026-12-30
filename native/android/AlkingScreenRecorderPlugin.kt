@@ -40,6 +40,7 @@ import java.net.URLDecoder
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Capacitor Android plugin connecting the dedicated Alking Screen Recorder UI
@@ -126,7 +127,8 @@ internal object RecordingPathValidator {
     permissions = [
         Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
         Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
-        Permission(strings = [Manifest.permission.WRITE_EXTERNAL_STORAGE], alias = "storage")
+        Permission(strings = [Manifest.permission.WRITE_EXTERNAL_STORAGE], alias = "storage"),
+        Permission(strings = [Manifest.permission.CAMERA], alias = "camera")
     ]
 )
 class AlkingScreenRecorderPlugin : Plugin() {
@@ -146,6 +148,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
     private var pendingStopCall: PluginCall? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var stopTimeoutRunnable: Runnable? = null
+    private var isEditing = false
+    private val isUpdating = AtomicBoolean(false)
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun load() {
@@ -233,6 +237,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("supportsPauseResume", Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
             put("supportsInternalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("availableStorageBytes", availableBytes)
+            put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName)
             put("canDrawOverlays", Settings.canDrawOverlays(context))
             put("activeState", snapshot.state)
             put("elapsedMs", snapshot.elapsedMs)
@@ -635,6 +640,168 @@ class AlkingScreenRecorderPlugin : Plugin() {
         return now
     }
 
+    /**
+     * Compresses, merges, or hides an area by re-encoding into a new recording.
+     * `ids` holds the clips in order; `shortSide`, `bitrate` and `region` are optional.
+     */
+    @PluginMethod
+    fun editRecording(call: PluginCall) {
+        val sources = call.getArray("ids")?.toList<String>().orEmpty().map { resolveRecordingFile(it) }
+        val files = sources.filterNotNull().filter { it.isFile }
+        if (files.isEmpty() || files.size != sources.size) {
+            call.reject("Invalid recording identifier.", "invalid_recording_id")
+            return
+        }
+        val shortSide = call.getInt("shortSide")
+        val region = call.getObject("region")?.let {
+            HiddenRegion(
+                it.optDouble("left").toFloat(), it.optDouble("top").toFloat(),
+                it.optDouble("width").toFloat(), it.optDouble("height").toFloat()
+            )
+        }
+        val title = call.getString("title").orEmpty().trim().take(MAX_TITLE_CHARS)
+        mainHandler.post {
+            // Recording and editing would compete for the same hardware encoder.
+            if (isEditing || ScreenRecordForegroundService.currentState != "idle") {
+                call.reject("Another recording or edit is in progress.", "edit_busy")
+                return@post
+            }
+            val temp = File(context.externalCacheDir, "edit_${System.currentTimeMillis()}.mp4")
+            isEditing = true
+            try {
+                val free = StatFs(getRecordingsDirectory().path).availableBytes
+                check(free > files.sumOf { it.length() }) { "Not enough storage" }
+                RecordingEditor.start(context, files, temp, shortSide, call.getInt("bitrate"), region) { error ->
+                    isEditing = false
+                    if (error != null || !runOnIoExecutor { finishEdit(call, files, temp, title, shortSide != null) }) {
+                        temp.delete()
+                        call.reject("Unable to edit this recording.", "edit_failed")
+                    }
+                }
+            } catch (_: Exception) {
+                isEditing = false
+                temp.delete()
+                call.reject("Unable to edit this recording.", "edit_failed")
+            }
+        }
+    }
+
+    private fun finishEdit(call: PluginCall, sources: List<File>, temp: File, title: String, mustShrink: Boolean) {
+        if (mustShrink && temp.length() >= sources.sumOf { it.length() }) {
+            temp.delete()
+            call.reject("This recording is already compact.", "no_size_gain")
+            return
+        }
+        val target = File(getRecordingsDirectory(), "alking_screen_${System.currentTimeMillis()}.mp4")
+        if (!temp.renameTo(target)) {
+            temp.delete()
+            call.reject("Unable to edit this recording.", "edit_failed")
+            return
+        }
+        val id = target.nameWithoutExtension
+        val audio = sources.map { RecorderStore.entry(context, it.nameWithoutExtension).optString("audio") }
+        RecorderStore.update(context, id, "audio", audio.distinct().singleOrNull().orEmpty())
+        if (title.isNotEmpty()) RecorderStore.update(context, id, "title", title)
+        val meta = inspectVideoFile(target)
+        mainHandler.post { call.resolve(JSObject().put("file", meta)) }
+    }
+
+    /** Saves up to ten seconds as an animated GIF in the gallery. */
+    @PluginMethod
+    fun exportGif(call: PluginCall) = withRecordingFile(call) { source ->
+        val startMs = call.data.optLong("startMs", 0L)
+        val endMs = call.data.optLong("endMs", 0L)
+        val temp = File(context.externalCacheDir, "gif_${System.currentTimeMillis()}.gif")
+        try {
+            check(startMs >= 0L && endMs - startMs >= MIN_TRIM_MS)
+            GifExporter.export(source, temp, startMs, endMs)
+            val saved = RecordingGallery.saveGif(context, temp, RecorderStore.titleOf(context, source))
+            call.resolve(JSObject().put("saved", saved))
+        } catch (_: Exception) {
+            call.reject("Unable to create the GIF.", "gif_failed")
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** Downloads, verifies and opens a release in Android's installer. Resolves with a `status`. */
+    @PluginMethod
+    fun installUpdate(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")
+            )
+            try {
+                startActivityForResult(call, intent, "installPermissionResult")
+            } catch (_: ActivityNotFoundException) {
+                call.resolve(JSObject().put("status", "permission_denied"))
+            }
+            return
+        }
+        downloadUpdate(call)
+    }
+
+    @ActivityCallback
+    private fun installPermissionResult(call: PluginCall?, result: ActivityResult) {
+        call ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            call.resolve(JSObject().put("status", "permission_denied"))
+        } else {
+            downloadUpdate(call)
+        }
+    }
+
+    private fun downloadUpdate(call: PluginCall) {
+        val url = call.getString("url").orEmpty()
+        val sha256 = call.getString("sha256").orEmpty()
+        if (!UpdateInstaller.isTrustedRequest(url, sha256)) {
+            call.reject("Untrusted update source.", "update_failed")
+            return
+        }
+        if (!isUpdating.compareAndSet(false, true)) {
+            call.reject("An update is already downloading.", "update_failed")
+            return
+        }
+        Thread({
+            try {
+                val apk = UpdateInstaller.download(context, url, sha256) { percent ->
+                    mainHandler.post { notifyListeners("updateProgress", JSObject().put("percent", percent)) }
+                }
+                mainHandler.post {
+                    // Installing closes the app, which would cut off a recording or an edit.
+                    if (isEditing || ScreenRecordForegroundService.currentState != "idle") {
+                        call.resolve(JSObject().put("status", "busy"))
+                        return@post
+                    }
+                    try {
+                        context.startActivity(UpdateInstaller.installIntent(context, apk))
+                        call.resolve(JSObject().put("status", "installing"))
+                    } catch (_: Exception) {
+                        call.reject("Unable to open the installer.", "update_failed")
+                    }
+                }
+            } catch (_: Exception) {
+                call.reject("Unable to download the update.", "update_failed")
+            } finally {
+                isUpdating.set(false)
+            }
+        }, "AlkingUpdate").start()
+    }
+
+    @PluginMethod
+    fun requestCameraPermission(call: PluginCall) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) {
+            call.resolve(JSObject().put("granted", true))
+        } else {
+            requestPermissionForAlias("camera", call, "cameraPermissionCallback")
+        }
+    }
+
+    @PermissionCallback
+    private fun cameraPermissionCallback(call: PluginCall) {
+        call.resolve(JSObject().put("granted", getPermissionState("camera") == PermissionState.GRANTED))
+    }
+
     @PluginMethod
     fun requestOverlayPermission(call: PluginCall) {
         if (Settings.canDrawOverlays(context)) {
@@ -747,10 +914,14 @@ class AlkingScreenRecorderPlugin : Plugin() {
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
             val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            // Edited portrait clips may be stored sideways with a rotation flag.
+            val rotation =
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val sideways = rotation % 180 != 0
             val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             obj.put("durationMs", duration)
-            obj.put("width", width)
-            obj.put("height", height)
+            obj.put("width", if (sideways) height else width)
+            obj.put("height", if (sideways) width else height)
             obj.put("hasAudioTrack", hasAudio)
             // Recordings made before the source was stored can only say that audio exists.
             if (audioSource.isEmpty()) obj.put("audioSource", if (hasAudio) "unknown" else "none")

@@ -26,7 +26,12 @@ internal object RecordingTrimmer {
                 val format = extractor.getTrackFormat(index)
                 val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
                 if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue
-                if (mime.startsWith("video/")) videoTrack = index
+                if (mime.startsWith("video/")) {
+                    videoTrack = index
+                    if (format.containsKey(MediaFormat.KEY_ROTATION)) {
+                        output.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION))
+                    }
+                }
                 if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                     bufferBytes = maxOf(bufferBytes, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
                 }

@@ -90,6 +90,7 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
     stopOnShake: optIn(obj.stopOnShake),
     stopOnScreenOff: optIn(obj.stopOnScreenOff),
     floatingControls: optIn(obj.floatingControls),
+    cameraBubble: optIn(obj.cameraBubble),
     lockLibrary: optIn(obj.lockLibrary),
   };
 }

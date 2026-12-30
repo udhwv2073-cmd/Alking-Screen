@@ -1,4 +1,5 @@
 import type {
+  HiddenRegion,
   RecorderEngineKind,
   RecordingFps,
   RecordingMetadata,
@@ -22,6 +23,7 @@ export const DEFAULT_RECORDER_SETTINGS: ScreenRecorderSettings = {
   stopOnShake: false,
   stopOnScreenOff: false,
   floatingControls: false,
+  cameraBubble: false,
   lockLibrary: false,
 };
 
@@ -80,6 +82,33 @@ export function estimateRemainingMs(
   const bytesPerMs =
     computeVideoBitrate(settings.resolution, settings.fps, settings.quality) / 8 / 1000;
   return Math.max(0, freeBytes - RESERVED_STORAGE_BYTES) / (bytesPerMs * copiesPerRecording);
+}
+
+/** Where `object-fit: contain` draws a video inside its box. */
+export function containRect(boxWidth: number, boxHeight: number, width: number, height: number) {
+  const scale = Math.min(boxWidth / width, boxHeight / height);
+  return {
+    left: (boxWidth - width * scale) / 2,
+    top: (boxHeight - height * scale) / 2,
+    width: width * scale,
+    height: height * scale,
+  };
+}
+
+const MIN_REGION_SIDE = 0.02;
+
+/** Builds a region from two drag points, clipped to the frame; null when it is too small to be meant. */
+export function regionFromPoints(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): HiddenRegion | null {
+  const clip = (value: number) => Math.min(1, Math.max(0, value));
+  const left = clip(Math.min(a.x, b.x));
+  const top = clip(Math.min(a.y, b.y));
+  const width = clip(Math.max(a.x, b.x)) - left;
+  const height = clip(Math.max(a.y, b.y)) - top;
+  if (width < MIN_REGION_SIDE || height < MIN_REGION_SIDE) return null;
+  return { left, top, width, height };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

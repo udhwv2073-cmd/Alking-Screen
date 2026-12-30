@@ -28,7 +28,7 @@
             android:name="com.alking.cameraai.recorder.ScreenRecordForegroundService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection|microphone" />
+            android:foregroundServiceType="mediaProjection|microphone|camera" />
 
         <service
             android:name="com.alking.cameraai.recorder.RecordTileService"
@@ -69,6 +69,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only used when the user turns on floating controls. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- In-app updates from GitHub releases. Remove for a Google Play build, which must not update itself. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Only used when the user turns on the camera bubble. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <!-- Gallery copies need this only before scoped storage (Android 9 and older). -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 </manifest>

@@ -30,6 +30,7 @@ import {
 } from './stateMachine';
 import { generateVideoThumbnail } from './thumbnail';
 import type {
+  EditRequest,
   RecorderLifecycleEvent,
   RecordingMetadata,
   ScreenRecorderCapabilities,
@@ -1015,19 +1016,45 @@ export function useScreenRecorder() {
     [mutateLibrary],
   );
 
-  /** Turns floating controls on only after Android grants "display over other apps". */
-  const setFloatingControls = useCallback(
-    async (enabled: boolean): Promise<boolean> => {
+  /** Turns an on-screen overlay on only after Android grants what it needs. */
+  const setOverlay = useCallback(
+    async (key: 'floatingControls' | 'cameraBubble', enabled: boolean): Promise<boolean> => {
       if (enabled) {
-        const res = await detectNativeRecorderBridge()
-          .plugin?.requestOverlayPermission?.()
-          .catch(() => null);
-        if (!res?.granted) return false;
+        const plugin = detectNativeRecorderBridge().plugin;
+        const overlay = await plugin?.requestOverlayPermission?.().catch(() => null);
+        if (!overlay?.granted) return false;
+        if (key === 'cameraBubble') {
+          const camera = await plugin?.requestCameraPermission?.().catch(() => null);
+          if (!camera?.granted) return false;
+        }
       }
-      updateSettings({ floatingControls: enabled });
+      updateSettings({ [key]: enabled });
       return true;
     },
     [updateSettings],
+  );
+
+  const editRecordings = useCallback(
+    (request: EditRequest) =>
+      mutateLibrary(async () => {
+        const plugin = detectNativeRecorderBridge().plugin;
+        if (!plugin?.editRecording) throw new Error('Editing is unavailable.');
+        await plugin.editRecording(request);
+      }),
+    [mutateLibrary],
+  );
+
+  const exportGif = useCallback(
+    (id: string, startMs: number, endMs: number) =>
+      mutateLibrary(async () => {
+        const res = await detectNativeRecorderBridge().plugin?.exportGif?.({
+          id,
+          startMs: Math.round(startMs),
+          endMs: Math.round(endMs),
+        });
+        if (!res?.saved) throw new Error('Unable to save the GIF.');
+      }),
+    [mutateLibrary],
   );
 
   const authenticate = useCallback(
@@ -1133,7 +1160,9 @@ export function useScreenRecorder() {
     renameRecording,
     restoreRecording,
     purgeRecording,
-    setFloatingControls,
+    setOverlay,
+    editRecordings,
+    exportGif,
     authenticate,
     saveRecordingToGallery,
     trimRecording,

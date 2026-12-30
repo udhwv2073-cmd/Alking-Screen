@@ -10,4 +10,5 @@
     <string name="control_resume">Resume</string>
     <string name="control_draw">Draw on screen</string>
     <string name="control_stop">Stop recording</string>
+    <string name="control_camera">Camera preview</string>
 </resources>

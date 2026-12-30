@@ -67,6 +67,7 @@ const DEFAULT_SETTINGS: ScreenRecorderSettings = {
   stopOnShake: false,
   stopOnScreenOff: false,
   floatingControls: false,
+  cameraBubble: false,
   lockLibrary: false,
 };
 
