@@ -6,4 +6,7 @@
     <external-cache-path
         name="updates"
         path="updates/" />
+    <external-cache-path
+        name="captions"
+        path="captions/" />
 </paths>

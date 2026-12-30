@@ -67,6 +67,21 @@ export interface TranslationDictionary {
     busy: string;
     failed: string;
   };
+  captions: {
+    title: string;
+    hint: string;
+    language: string;
+    autoDetect: string;
+    downloadNote: string;
+    downloading: string;
+    listening: string;
+    create: string;
+    burn: string;
+    shareFile: string;
+    redo: string;
+    noSpeech: string;
+    failed: string;
+  };
   states: Record<ScreenRecorderState, string>;
   home: {
     title: string;
@@ -155,6 +170,8 @@ export interface TranslationDictionary {
     hideSave: string;
     compressHint: string;
     mergeHint: string;
+    galleryOnlyNotice: string;
+    keepInApp: string;
   };
   settings: {
     title: string;
@@ -270,6 +287,21 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       busy: 'Finish the recording first, then update.',
       failed: 'The update could not be installed. Nothing was changed.',
     },
+    captions: {
+      title: 'Captions',
+      hint: 'Turns speech into text on this phone. The sound never leaves it. Check the text, because mistakes are possible.',
+      language: 'Spoken language',
+      autoDetect: 'Detect automatically',
+      downloadNote: 'The first time needs a one-time download. Wi-Fi is best.',
+      downloading: 'Downloading the speech model…',
+      listening: 'Recognising speech…',
+      create: 'Create captions',
+      burn: 'Add to video',
+      shareFile: 'Share SRT file',
+      redo: 'Start over',
+      noSpeech: 'No speech was found.',
+      failed: 'That did not finish. Check your connection and free space, then try again.',
+    },
     states: {
       idle: 'Ready to record',
       countdown: 'Starting in',
@@ -373,6 +405,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       hideSave: 'Hide and save',
       compressHint: 'Choose a smaller size. The original stays.',
       mergeHint: 'Tap clips in the order you want them.',
+      galleryOnlyNotice: 'New recordings are kept only in the phone gallery (Alking Screen album), so they do not appear here.',
+      keepInApp: 'Keep them here too',
     },
     settings: {
       title: 'Settings',
@@ -423,8 +457,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       deleteAppCopy: 'Keep only the gallery copy',
       deleteAppCopyDesc: 'Saves space: once the gallery copy is complete, new recordings disappear from this app.',
       controlsSection: 'Controls & privacy',
-      floatingControls: 'Floating controls',
-      floatingControlsDesc: 'Pause, draw, and stop on top of any app. The buttons also appear in the video.',
+      floatingControls: 'Floating control panel',
+      floatingControlsDesc: 'Keeps the Alking Screen icon above other apps. It disappears while recording, so it is not in the video. Tap the screen edge where it was to pause and bring the controls back.',
       stopOnShake: 'Shake to stop',
       stopOnShakeDesc: 'Shake the phone three times to finish and save.',
       stopOnScreenOff: 'Stop when the screen locks',
@@ -488,6 +522,21 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       permissionNeeded: 'Erlaube die Installation durch Alking Screen und versuche es erneut.',
       busy: 'Beende zuerst die Aufnahme und aktualisiere dann.',
       failed: 'Das Update konnte nicht installiert werden. Nichts wurde geändert.',
+    },
+    captions: {
+      title: 'Untertitel',
+      hint: 'Wandelt Sprache auf diesem Handy in Text um. Der Ton verlässt es nie. Prüfe den Text, Fehler sind möglich.',
+      language: 'Gesprochene Sprache',
+      autoDetect: 'Automatisch erkennen',
+      downloadNote: 'Beim ersten Mal ist ein einmaliger Download nötig. Am besten im WLAN.',
+      downloading: 'Sprachmodell wird geladen…',
+      listening: 'Sprache wird erkannt…',
+      create: 'Untertitel erstellen',
+      burn: 'In Video einfügen',
+      shareFile: 'SRT-Datei teilen',
+      redo: 'Neu erstellen',
+      noSpeech: 'Keine Sprache gefunden.',
+      failed: 'Nicht abgeschlossen. Prüfe Verbindung und Speicher und versuche es erneut.',
     },
     states: {
       idle: 'Bereit zur Aufnahme',
@@ -592,6 +641,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       hideSave: 'Verbergen und speichern',
       compressHint: 'Wähle eine kleinere Größe. Das Original bleibt.',
       mergeHint: 'Tippe die Clips in der gewünschten Reihenfolge an.',
+      galleryOnlyNotice: 'Neue Aufnahmen bleiben nur in der Handy-Galerie (Album Alking Screen) und erscheinen deshalb nicht hier.',
+      keepInApp: 'Auch hier behalten',
     },
     settings: {
       title: 'Einstellungen',
@@ -642,8 +693,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       deleteAppCopy: 'Nur Galerie-Kopie behalten',
       deleteAppCopyDesc: 'Spart Speicher: Neue Aufnahmen verschwinden aus der App, sobald die Galerie-Kopie fertig ist.',
       controlsSection: 'Steuerung & Datenschutz',
-      floatingControls: 'Schwebende Steuerung',
-      floatingControlsDesc: 'Pausieren, zeichnen und stoppen über jeder App. Die Tasten sind auch im Video sichtbar.',
+      floatingControls: 'Schwebendes Bedienfeld',
+      floatingControlsDesc: 'Hält das Alking-Screen-Symbol über anderen Apps. Während der Aufnahme verschwindet es und ist nicht im Video. Tippe am Bildschirmrand auf seine Stelle, um zu pausieren und die Steuerung zurückzuholen.',
       stopOnShake: 'Schütteln zum Stoppen',
       stopOnShakeDesc: 'Dreimal schütteln, um zu beenden und zu speichern.',
       stopOnScreenOff: 'Beim Sperren des Bildschirms stoppen',
@@ -707,6 +758,21 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       permissionNeeded: 'اسمح لتطبيق Alking Screen بتثبيت التطبيقات ثم حاول مجددًا.',
       busy: 'أنهِ التسجيل أولًا ثم حدّث.',
       failed: 'تعذر تثبيت التحديث. لم يتغير شيء.',
+    },
+    captions: {
+      title: 'ترجمة نصية',
+      hint: 'تحوّل الكلام إلى نص داخل هاتفك، ولا يغادره الصوت أبدًا. راجع النص لأن الأخطاء ممكنة.',
+      language: 'لغة الكلام',
+      autoDetect: 'اكتشاف تلقائي',
+      downloadNote: 'تحتاج أول مرة إلى تنزيل واحد. يفضّل عبر Wi-Fi.',
+      downloading: 'جاري تنزيل نموذج الكلام…',
+      listening: 'جاري التعرف على الكلام…',
+      create: 'إنشاء الترجمة',
+      burn: 'إضافة إلى الفيديو',
+      shareFile: 'مشاركة ملف SRT',
+      redo: 'إنشاء من جديد',
+      noSpeech: 'لم يُعثر على كلام.',
+      failed: 'لم تكتمل العملية. تحقق من الاتصال والمساحة ثم حاول مجددًا.',
     },
     states: {
       idle: 'جاهز للتسجيل',
@@ -811,6 +877,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       hideSave: 'تمويه وحفظ',
       compressHint: 'اختر حجمًا أصغر. يبقى الأصل كما هو.',
       mergeHint: 'اضغط على المقاطع بالترتيب الذي تريده.',
+      galleryOnlyNotice: 'التسجيلات الجديدة تُحفظ في معرض الهاتف فقط (ألبوم Alking Screen)، لذلك لا تظهر هنا.',
+      keepInApp: 'إبقاؤها هنا أيضًا',
     },
     settings: {
       title: 'الإعدادات',
@@ -861,8 +929,8 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       deleteAppCopy: 'الاحتفاظ بنسخة المعرض فقط',
       deleteAppCopyDesc: 'يوفر المساحة: بعد اكتمال نسخة المعرض تختفي التسجيلات الجديدة من التطبيق.',
       controlsSection: 'التحكم والخصوصية',
-      floatingControls: 'أزرار عائمة',
-      floatingControlsDesc: 'إيقاف مؤقت ورسم وإنهاء فوق أي تطبيق. تظهر الأزرار في الفيديو أيضًا.',
+      floatingControls: 'لوحة التحكم العائمة',
+      floatingControlsDesc: 'تُبقي أيقونة Alking Screen فوق التطبيقات. تختفي أثناء التسجيل فلا تظهر في الفيديو. اضغط حافة الشاشة في مكانها لإيقاف التسجيل مؤقتًا وإعادة أزرار التحكم.',
       stopOnShake: 'الإيقاف بهز الهاتف',
       stopOnShakeDesc: 'هز الهاتف ثلاث مرات لإنهاء التسجيل وحفظه.',
       stopOnScreenOff: 'الإيقاف عند قفل الشاشة',

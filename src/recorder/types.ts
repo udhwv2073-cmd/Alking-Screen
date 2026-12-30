@@ -125,6 +125,26 @@ export interface HiddenRegion {
   height: number;
 }
 
+export interface Caption {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+/** Empty means the model detects the language. */
+export type CaptionLanguage = 'ar' | 'de' | 'en' | '';
+
+export interface CaptionApi {
+  progress: { stage: 'download' | 'transcribe'; percent: number } | null;
+  load: (
+    id: string,
+  ) => Promise<{ captions: Caption[]; modelReady: boolean; modelBytes: number }>;
+  transcribe: (id: string, language: CaptionLanguage) => Promise<Caption[]>;
+  cancel: () => void;
+  save: (id: string, captions: Caption[]) => Promise<void>;
+  share: (id: string, captions: Caption[]) => Promise<void>;
+}
+
 export interface EditRequest {
   ids: string[];
   title: string;
@@ -132,6 +152,7 @@ export interface EditRequest {
   shortSide?: number;
   bitrate?: number;
   region?: HiddenRegion;
+  captions?: Caption[];
 }
 
 export interface ActiveRecordingResult {

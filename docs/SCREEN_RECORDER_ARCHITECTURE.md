@@ -10,11 +10,14 @@ The project has been converted into a **dedicated mobile screen recorder** with 
 - **Real Engines**:
   - **Android (`native/android/`)**: `MediaProjection` + `ScreenRecordForegroundService` (foreground service notification with Pause/Resume/Stop actions, rotation listener, resolution scaling, low-storage guard, `MediaMetadataRetriever` thumbnails, `FileProvider` sharing). Supporting files:
     - `InternalAudioRecorder.kt`: H.264 + AAC encoder used when device audio is on (Android 10+); `MediaRecorder` handles every other session and is the fallback.
-    - `SessionControls.kt`, `CameraBubble.kt`: floating buttons, drawing layer, shake or lock to stop, and the camera preview.
-    - `QuickRecord.kt`: Quick Settings tile and its consent screen.
+    - `FloatingPanel.kt`, `OverlayWindows.kt`: `FloatingPanelService` owns the floating icon, control panel, and drawing layer. It only sends commands to `ScreenRecordForegroundService` and mirrors its state.
+    - `SessionControls.kt`, `CameraBubble.kt`: shake or lock to stop, and the camera preview.
+    - `QuickRecord.kt`: Quick Settings tile, and the consent screen shared with the floating panel.
     - `RecordingGallery.kt`, `RecorderStore.kt`: public gallery copies, titles, audio source, and trash dates.
     - `RecordingTrimmer.kt`, `RecordingEditor.kt`, `GifEncoder.kt`: lossless trim; Media3 compress, merge, and hide; GIF export.
-    - `UpdateInstaller.kt`: downloads a GitHub release, checks its SHA-256 and version, and opens Android's installer.
+    - `SpeechCaptions.kt`, `CaptionOverlay.kt`: on-device speech recognition (Silero VAD + Whisper base) and captions drawn into the video.
+    - `VerifiedDownload.kt`: the only downloader; every file must match a known SHA-256.
+    - `UpdateInstaller.kt`: checks a downloaded GitHub release and opens Android's installer.
   - **iOS (`native/ios/`)**: `ReplayKit` (`RPSystemBroadcastPickerView`) + `BroadcastUploadExtension/SampleHandler.swift` (`AVAssetWriter` streaming directly into a shared App Group container, Darwin start/finish notifications, `AVAssetImageGenerator` thumbnails, low-storage guard). Pause/resume is honestly reported as unsupported on iOS.
   - **Desktop Web (`src/recorder/webScreenRecorderEngine.ts`)**: `getDisplayMedia` + `MediaRecorder` + optional Web Audio microphone mixing + IndexedDB storage with real canvas frame thumbnails. Mobile browsers honestly report that full-device capture requires the native Capacitor shell.
 
@@ -71,6 +74,7 @@ npm test
 - [ ] Android device-audio recording on API 29+, including pause and resume
 - [ ] Gallery copies, Quick Settings tile, floating controls, drawing, and camera bubble (portrait and landscape)
 - [ ] Compress, merge (with and without sound), hide area, and GIF export
+- [ ] Captions in Arabic, German, and English, including speed and memory on a low-end phone
 - [ ] In-app update from one signed release to the next
 - [ ] Screen rotation mid-recording and mid-session projection stop from system tray / red status bar
 - [ ] Low-storage warning and safe finalization

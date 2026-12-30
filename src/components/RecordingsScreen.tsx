@@ -26,6 +26,8 @@ interface RecordingsScreenProps {
   locale: Locale;
   recordings: RecordingMetadata[];
   trash: RecordingMetadata[];
+  /** Set only while finished recordings leave the app for the gallery. */
+  onKeepInApp?: () => void;
   /** Undefined where the platform cannot merge clips. */
   onMerge?: (request: EditRequest) => Promise<void>;
   onRestore: (id: string) => void;
@@ -47,6 +49,7 @@ export function RecordingsScreen({
   locale,
   recordings,
   trash,
+  onKeepInApp,
   onMerge,
   onRestore,
   onPurge,
@@ -127,6 +130,24 @@ export function RecordingsScreen({
           />
         </button>
       </div>
+
+      {onKeepInApp && (
+        <div
+          role="note"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5A93C]/35 bg-[#E5A93C]/8 px-4 py-3"
+        >
+          <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-[#F4F5F7]">
+            {t.recordings.galleryOnlyNotice}
+          </p>
+          <button
+            type="button"
+            onClick={onKeepInApp}
+            className="min-h-[44px] rounded-xl bg-[#E5A93C] px-4 text-xs font-semibold text-[#06070B]"
+          >
+            {t.recordings.keepInApp}
+          </button>
+        </div>
+      )}
 
       {/* Loading state */}
       {isLoading && recordings.length === 0 ? (

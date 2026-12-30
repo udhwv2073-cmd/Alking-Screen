@@ -10,6 +10,10 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 3
         versionName "1.2.0"
+        // Speech libraries are large; every supported phone uses one of these two.
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -34,6 +38,14 @@ android {
             if (releaseStore) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+    packagingOptions {
+        jniLibs {
+            // Compressed libraries keep the APK, and so every in-app update, much smaller.
+            useLegacyPackaging true
+            // The Kotlin API only needs the JNI library.
+            excludes += ["**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so"]
         }
     }
     compileOptions {
@@ -61,6 +73,7 @@ dependencies {
     implementation "androidx.media3:media3-common:$media3Version"
     implementation "androidx.media3:media3-effect:$media3Version"
     implementation "androidx.media3:media3-transformer:$media3Version"
+    implementation "com.k2fsa:sherpa-onnx:$sherpaOnnxVersion@aar"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

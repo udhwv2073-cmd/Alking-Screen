@@ -172,12 +172,21 @@ class ScreenRecordForegroundService : Service() {
                 putExtra(EXTRA_CAMERA_BUBBLE, settings.optBoolean("cameraBubble", false))
             }
 
+        @Volatile
+        private var stateObserver: (() -> Unit)? = null
+
+        /** For the floating panel. Unlike the plugin's listener, it works while the app UI is closed. */
+        internal fun setStateObserver(observer: (() -> Unit)?) {
+            stateObserver = observer
+        }
+
         private fun updateStateSnapshot(state: String, elapsedMs: Long, recordedBytes: Long) {
             synchronized(companionLock) {
                 currentState = state
                 lastElapsedMs = elapsedMs
                 lastRecordedBytes = recordedBytes
             }
+            stateObserver?.invoke()
         }
 
         private fun currentEventListener(): EventListener? {
@@ -257,11 +266,7 @@ class ScreenRecordForegroundService : Service() {
     private var maxDurationMs: Long = 0L
     private var internalRecorder: InternalAudioRecorder? = null
     private val controls by lazy {
-        SessionControls(
-            this,
-            onTogglePause = { if (currentState == "paused") resumeCapture() else pauseCapture() },
-            onStop = { reason -> stopRecordingAndSelf(reason) }
-        )
+        SessionControls(this) { reason -> stopRecordingAndSelf(reason) }
     }
     /** Gallery copies in progress; the service must stay foreground until they finish. Main thread only. */
     private var pendingGallerySaves = 0
@@ -500,6 +505,7 @@ class ScreenRecordForegroundService : Service() {
             projectionCallback = callback
             projection.registerCallback(callback, handler)
 
+            FloatingPanelService.hideBeforeCapture()
             val (screenW, screenH, densityDpi) = readDisplayMetrics()
             targetDensityDpi = densityDpi
             lastRotation = readDisplayRotation()
@@ -564,9 +570,10 @@ class ScreenRecordForegroundService : Service() {
             controls.start(
                 stopOnShake = intent.getBooleanExtra(EXTRA_STOP_ON_SHAKE, false),
                 stopOnScreenOff = intent.getBooleanExtra(EXTRA_STOP_ON_SCREEN_OFF, false),
-                floating = intent.getBooleanExtra(EXTRA_FLOATING_CONTROLS, false),
                 camera = wantsCamera
             )
+            // Usually already running; a recording started from the tile can be the first to need it.
+            if (intent.getBooleanExtra(EXTRA_FLOATING_CONTROLS, false)) FloatingPanelService.sync(this)
         } catch (ex: Exception) {
             stopRecordingAndSelf("Failed to start recording: ${ex.message ?: "unexpected error"}")
         } finally {
@@ -702,7 +709,6 @@ class ScreenRecordForegroundService : Service() {
             val bytes = safeFileLength(tempOutputFile)
             updateStateSnapshot("paused", elapsed, bytes)
             updateNotification("Recording paused", isPaused = true)
-            controls.setPaused(true)
             currentEventListener()?.onStateChanged("paused", elapsed, bytes)
         } catch (_: Exception) {
             currentEventListener()?.onAudioWarning("Unable to pause recording on this device.")
@@ -722,7 +728,6 @@ class ScreenRecordForegroundService : Service() {
             val bytes = safeFileLength(tempOutputFile)
             updateStateSnapshot("recording", elapsed, bytes)
             updateNotification("Recording screen…", isPaused = false)
-            controls.setPaused(false)
             currentEventListener()?.onStateChanged("recording", elapsed, bytes)
         } catch (_: Exception) {
             currentEventListener()?.onAudioWarning("Unable to resume recording on this device.")

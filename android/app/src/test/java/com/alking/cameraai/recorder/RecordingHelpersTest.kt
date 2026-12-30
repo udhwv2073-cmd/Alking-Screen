@@ -87,6 +87,23 @@ class RecordingHelpersTest {
     }
 
     @Test
+    fun speechResamplerKeepsLengthAndLevel() {
+        val output = ArrayList<Float>()
+        val resampler = SpeechResampler(44_100, 16_000) { output.add(it) }
+        resampler.addSilence(500_000L)
+        repeat(44_100) { resampler.add(0.5f) }
+        assertEquals(8_000 + 16_000, output.size)
+        assertEquals(0f, output[7_999], 0f)
+        assertEquals(0.5f, output[8_000], 0.0001f)
+        assertEquals(0.5f, output.last(), 0.0001f)
+
+        val upsampled = ArrayList<Float>()
+        SpeechResampler(8_000, 16_000) { upsampled.add(it) }.apply { repeat(100) { add(0.25f) } }
+        assertEquals(200, upsampled.size)
+        org.junit.Assert.assertTrue(upsampled.all { it == 0.25f })
+    }
+
+    @Test
     fun galleryFileNamesNeverContainPathCharacters() {
         assertEquals("_a_b", RecordingGallery.safeFileName("../a:b", "id"))
         assertEquals("درس 1", RecordingGallery.safeFileName(" درس 1 ", "id"))
