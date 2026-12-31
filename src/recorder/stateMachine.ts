@@ -178,7 +178,20 @@ const KNOWN_ERROR_MESSAGES: Partial<Record<RecorderErrorCode, string>> = {
   delete_failed: 'Unable to delete the recording file.',
   share_failed: 'Unable to share the recording file.',
   interrupted: 'Screen recording was interrupted by the system.',
+  edit_busy: 'Another recording or edit is in progress.',
+  edit_cancelled: 'The edit was cancelled.',
+  edit_failed: 'Unable to edit this recording.',
+  no_size_gain: 'This recording is already compact.',
+  mic_unavailable: 'The microphone could not be opened.',
 };
+
+/** Finds the cause behind the service's reason, so the user gets advice that fits. */
+export function classifyInterruption(reason: string): RecorderErrorCode {
+  if (/storage/i.test(reason)) return 'low_storage';
+  if (/encoder|failed to start/i.test(reason)) return 'encoder_error';
+  if (/consent|denied/i.test(reason)) return 'permission_denied';
+  return 'interrupted';
+}
 
 const BY_NAME: Record<string, RecorderErrorCode> = {
   NotAllowedError: 'consent_cancelled',
@@ -206,6 +219,11 @@ const BY_CODE: Record<string, RecorderErrorCode> = {
   share_failed: 'share_failed',
   interrupted: 'interrupted',
   already_recording: 'encoder_error',
+  edit_busy: 'edit_busy',
+  edit_cancelled: 'edit_cancelled',
+  edit_failed: 'edit_failed',
+  no_size_gain: 'no_size_gain',
+  mic_unavailable: 'mic_unavailable',
 };
 
 function sanitizeErrorMessage(raw: string, fallback: string): string {

@@ -298,3 +298,21 @@ test('patchWebmHeaderBytes refuses unsafe WebM layouts (SeekHead, known size, no
   assert.equal(patchWebmHeaderBytes(new Uint8Array(64), 5_000), null);
   assert.equal(patchWebmHeaderBytes(buildSyntheticWebmHeader({}), 0), null);
 });
+
+test('new audio and shape settings are clamped, and old saved settings get the defaults', () => {
+  const old = sanitizeRecorderSettings({ fps: 60 });
+  assert.deepEqual(
+    [old.orientation, old.microphoneVolume, old.deviceVolume, old.noiseReduction],
+    ['auto', 100, 100, true],
+  );
+  const odd = sanitizeRecorderSettings({
+    orientation: 'diagonal',
+    microphoneVolume: 900,
+    deviceVolume: -5,
+    noiseReduction: false,
+  });
+  assert.deepEqual(
+    [odd.orientation, odd.microphoneVolume, odd.deviceVolume, odd.noiseReduction],
+    ['auto', 200, 0, false],
+  );
+});

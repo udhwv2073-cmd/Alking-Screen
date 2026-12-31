@@ -30,6 +30,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.alking.cameraai.R
 import com.getcapacitor.JSObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,10 +51,10 @@ import org.json.JSONObject
  *  - Safe API 24–35 window metrics, display rotation listener, and low-storage monitoring.
  *  - Tracks lastElapsedMs/lastRecordedBytes for Activity recreation state recovery.
  *
- * NOTE ON INTERNAL AUDIO:
- * On Android 10+ (API 29+) InternalAudioRecorder captures device playback, optionally mixed
- * with the microphone. Apps that opt out of playback capture (or use DRM) stay silent.
- * If it cannot start, the session falls back to MediaRecorder and reports no internal audio.
+ * On Android 10+ (API 29+) ScreenCaptureEncoder records the screen with device playback and/or
+ * the microphone, and what it wrote survives a crash. Apps that opt out of playback capture (or
+ * use DRM) stay silent. If it cannot start, and on older versions, the session falls back to
+ * MediaRecorder, which has no device audio and cannot be recovered after a crash.
  */
 class ScreenRecordForegroundService : Service() {
 
@@ -90,13 +91,19 @@ class ScreenRecordForegroundService : Service() {
         const val EXTRA_STOP_ON_SCREEN_OFF = "stop_on_screen_off"
         const val EXTRA_FLOATING_CONTROLS = "floating_controls"
         const val EXTRA_CAMERA_BUBBLE = "camera_bubble"
+        const val EXTRA_ORIENTATION = "orientation"
+        const val EXTRA_MIC_VOLUME = "mic_volume"
+        const val EXTRA_DEVICE_VOLUME = "device_volume"
+        const val EXTRA_REDUCE_NOISE = "reduce_noise"
 
         private const val CHANNEL_ID = "alking_screen_recording"
         private const val NOTIFICATION_ID = 4102
         private const val MIN_FREE_BYTES = 100L * 1024L * 1024L
         private const val TICK_INTERVAL_MS = 1000L
         private const val TEMP_SUFFIX = ".part"
+        private const val JOURNAL_SUFFIX = ".idx"
         private const val ABANDONED_TEMP_AGE_MS = 60_000L
+        private const val SYNC_EVERY_TICKS = 5
 
         data class StateSnapshot(
             val state: String,
@@ -170,6 +177,10 @@ class ScreenRecordForegroundService : Service() {
                 putExtra(EXTRA_STOP_ON_SCREEN_OFF, settings.optBoolean("stopOnScreenOff", false))
                 putExtra(EXTRA_FLOATING_CONTROLS, settings.optBoolean("floatingControls", false))
                 putExtra(EXTRA_CAMERA_BUBBLE, settings.optBoolean("cameraBubble", false))
+                putExtra(EXTRA_ORIENTATION, settings.optString("orientation", "auto"))
+                putExtra(EXTRA_MIC_VOLUME, settings.optInt("microphoneVolume", 100))
+                putExtra(EXTRA_DEVICE_VOLUME, settings.optInt("deviceVolume", 100))
+                putExtra(EXTRA_REDUCE_NOISE, settings.optBoolean("noiseReduction", true))
             }
 
         @Volatile
@@ -203,37 +214,42 @@ class ScreenRecordForegroundService : Service() {
             }
         }
 
+        /** The file being recorded right now, so clean-up never touches it. */
+        @Volatile
+        private var activeTempFile: File? = null
+
         /**
-         * Safely removes abandoned `.part`/`.tmp` incomplete capture files without
-         * ever deleting valid finalized `.mp4` recordings.
+         * Finishes recordings that a crash or an empty battery cut off, and removes incomplete
+         * files that hold nothing playable. Never deletes a finished `.mp4`. Returns the ids of
+         * the recovered recordings. Reads whole journals, so call it off the main thread.
          */
-        fun cleanupAbandonedTempFiles(recordingsDir: File, activeTempFile: File?) {
-            val now = System.currentTimeMillis()
-            val activeCanonical = try {
-                activeTempFile?.canonicalPath
-            } catch (_: Exception) {
-                activeTempFile?.absolutePath
-            }
-            val files = recordingsDir.listFiles() ?: return
-            for (file in files) {
-                if (!file.isFile) continue
+        @Synchronized
+        fun recoverInterruptedRecordings(recordingsDir: File): List<String> {
+            val recovered = ArrayList<String>()
+            for (file in recordingsDir.listFiles().orEmpty()) {
+                val active = activeTempFile
+                if (!file.isFile || (active != null && file.name.startsWith(active.name.removeSuffix(TEMP_SUFFIX)))) continue
                 val name = file.name.lowercase()
-                val isTemp = name.endsWith(".part") || name.endsWith(".tmp") || name.endsWith(".partial")
-                if (!isTemp) continue
-                val candidateCanonical = try {
-                    file.canonicalPath
-                } catch (_: Exception) {
-                    file.absolutePath
-                }
-                if (activeCanonical != null && candidateCanonical == activeCanonical) continue
-                val isStale = currentState == "idle" || (now - file.lastModified()) > ABANDONED_TEMP_AGE_MS
-                if (isStale) {
-                    try {
-                        file.delete()
-                    } catch (_: Exception) {
+                val isTemp = name.endsWith(TEMP_SUFFIX) || name.endsWith(".tmp") || name.endsWith(".partial")
+                val isLooseJournal = name.endsWith(JOURNAL_SUFFIX) &&
+                    !File(file.path.removeSuffix(JOURNAL_SUFFIX) + TEMP_SUFFIX).exists()
+                if (!isTemp && !isLooseJournal) continue
+                if (currentState != "idle" && System.currentTimeMillis() - file.lastModified() < ABANDONED_TEMP_AGE_MS) continue
+                val journal = File(file.path.removeSuffix(TEMP_SUFFIX) + JOURNAL_SUFFIX)
+                val target = File(file.path.removeSuffix(TEMP_SUFFIX))
+                try {
+                    if (isTemp && !target.exists() && CrashSafeMp4Writer.recover(file, journal) && file.renameTo(target)) {
+                        recovered.add(target.nameWithoutExtension)
+                        continue
                     }
+                } catch (_: Exception) {
+                    // For example no space for the index. The journal is still there, so try again next time.
+                    if (journal.exists()) continue
                 }
+                file.delete()
+                if (isTemp) journal.delete()
             }
+            return recovered
         }
     }
 
@@ -264,7 +280,9 @@ class ScreenRecordForegroundService : Service() {
     private var keepAppCopy: Boolean = true
     @Volatile
     private var maxDurationMs: Long = 0L
-    private var internalRecorder: InternalAudioRecorder? = null
+    @Volatile
+    private var encoder: ScreenCaptureEncoder? = null
+    private var ticks = 0
     private val controls by lazy {
         SessionControls(this) { reason -> stopRecordingAndSelf(reason) }
     }
@@ -298,6 +316,8 @@ class ScreenRecordForegroundService : Service() {
                         return
                     }
                 }
+                ticks += 1
+                if (ticks % SYNC_EVERY_TICKS == 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) encoder?.sync()
                 monitorHandler?.postDelayed(this, TICK_INTERVAL_MS)
             }
         }
@@ -313,7 +333,7 @@ class ScreenRecordForegroundService : Service() {
                 lastRotation = newRotation
                 // VirtualDisplay AUTO_MIRROR adapts the captured frame to the rotated surface.
                 updateNotification(
-                    if (currentState == "paused") "Recording paused" else "Recording screen…",
+                    getString(if (currentState == "paused") R.string.panel_paused else R.string.panel_recording),
                     isPaused = currentState == "paused"
                 )
             }
@@ -357,7 +377,7 @@ class ScreenRecordForegroundService : Service() {
     private fun copyToGallery(file: File) {
         val deleteAppCopy = !keepAppCopy
         pendingGallerySaves += 1
-        updateNotification("Saving to gallery…", showActions = false)
+        updateNotification(getString(R.string.recording_to_gallery), showActions = false)
         Thread({
             val id = file.nameWithoutExtension
             val saved = RecordingGallery.save(this, file)
@@ -456,7 +476,7 @@ class ScreenRecordForegroundService : Service() {
             }
 
             ensureNotificationChannel()
-            val notification = buildNotification("Recording screen…", isPaused = false)
+            val notification = buildNotification(getString(R.string.panel_recording), isPaused = false)
             val wantsCamera = intent.getBooleanExtra(EXTRA_CAMERA_BUBBLE, false) && SessionControls.canUseCamera(this)
             val micFgsPermitted =
                 startForegroundWithCapabilities(notification, includeMic || includeInternal, wantsCamera)
@@ -467,7 +487,6 @@ class ScreenRecordForegroundService : Service() {
             }
 
             val recordingsDir = File(getExternalFilesDir(null), "AlkingRecordings").apply { mkdirs() }
-            cleanupAbandonedTempFiles(recordingsDir, null)
 
             val freeBytes = safeAvailableBytes(recordingsDir)
             if (freeBytes != null && freeBytes < MIN_FREE_BYTES) {
@@ -514,7 +533,9 @@ class ScreenRecordForegroundService : Service() {
             displayManager?.registerDisplayListener(displayListener, handler)
 
             val resolution = intent.getStringExtra(EXTRA_RESOLUTION) ?: "1080p"
-            val (scaledW, scaledH) = computeScaledDimensions(screenW, screenH, resolution)
+            val (frameW, frameH) =
+                orientedSize(screenW, screenH, intent.getStringExtra(EXTRA_ORIENTATION) ?: "auto")
+            val (scaledW, scaledH) = computeScaledDimensions(frameW, frameH, resolution)
             targetWidth = scaledW
             targetHeight = scaledH
             targetFps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 60)
@@ -524,19 +545,33 @@ class ScreenRecordForegroundService : Service() {
             val baseName = "alking_screen_${System.currentTimeMillis()}"
             val tempFile = File(recordingsDir, "$baseName.mp4$TEMP_SUFFIX")
             val finalFile = File(recordingsDir, "$baseName.mp4")
+            val journal = File(recordingsDir, "$baseName.mp4$JOURNAL_SUFFIX")
+            activeTempFile = tempFile
             tempOutputFile = tempFile
             finalOutputFile = finalFile
 
             var started = false
-            if (includeInternal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                started = tryStartWithInternalAudio(projection, tempFile, bitrate)
-                if (!started) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                fun attempt(device: Boolean): Boolean {
+                    val sources = CaptureAudio(
+                        device = device,
+                        microphone = includeMic,
+                        deviceGain = intent.getIntExtra(EXTRA_DEVICE_VOLUME, 100).coerceIn(0, 200) / 100f,
+                        microphoneGain = intent.getIntExtra(EXTRA_MIC_VOLUME, 100).coerceIn(0, 200) / 100f,
+                        reduceNoise = intent.getBooleanExtra(EXTRA_REDUCE_NOISE, true)
+                    )
+                    val ok = tryStartEncoder(projection, tempFile, journal, bitrate, sources)
+                    if (!ok) {
+                        tempFile.delete()
+                        journal.delete()
+                    }
+                    return ok
+                }
+                started = attempt(includeInternal)
+                if (!started && includeInternal) {
                     currentEventListener()?.onAudioWarning("Device audio unavailable — continuing without it.")
                     includeInternal = false
-                    try {
-                        if (tempFile.exists()) tempFile.delete()
-                    } catch (_: Exception) {
-                    }
+                    started = attempt(false)
                 }
             }
             if (!started) {
@@ -558,6 +593,7 @@ class ScreenRecordForegroundService : Service() {
                 return
             }
 
+            ticks = 0
             startedAtMs = System.currentTimeMillis()
             pausedAtMs = 0L
             accumulatedPausedMs = 0L
@@ -582,23 +618,29 @@ class ScreenRecordForegroundService : Service() {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun tryStartWithInternalAudio(projection: MediaProjection, file: File, bitrate: Int): Boolean {
-        val recorder = InternalAudioRecorder {
+    private fun tryStartEncoder(
+        projection: MediaProjection,
+        file: File,
+        journal: File,
+        bitrate: Int,
+        sources: CaptureAudio
+    ): Boolean {
+        val candidate = ScreenCaptureEncoder(file, journal, sources) {
             handler.post { stopRecordingAndSelf("Encoder error during recording.") }
         }
         return try {
-            recorder.prepare(file, targetWidth, targetHeight, targetFps, bitrate, projection, includeMic)
-            attachDisplay(projection, recorder.surface)
-            recorder.start()
-            if (includeMic && !recorder.hasMicrophone) {
+            candidate.prepare(targetWidth, targetHeight, targetFps, bitrate, projection)
+            attachDisplay(projection, candidate.surface)
+            candidate.start()
+            if (includeMic && !candidate.hasMicrophone) {
                 includeMic = false
                 currentEventListener()?.onAudioWarning("Microphone unavailable — recording device audio only.")
             }
-            internalRecorder = recorder
+            encoder = candidate
             true
         } catch (_: Exception) {
             detachDisplay()
-            recorder.release()
+            candidate.release()
             false
         }
     }
@@ -702,13 +744,13 @@ class ScreenRecordForegroundService : Service() {
     private fun pauseCapture() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || isStopping.get() || currentState != "recording") return
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) internalRecorder?.pause()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) encoder?.pause()
             mediaRecorder?.pause()
             pausedAtMs = System.currentTimeMillis()
             val elapsed = computeElapsedMs()
             val bytes = safeFileLength(tempOutputFile)
             updateStateSnapshot("paused", elapsed, bytes)
-            updateNotification("Recording paused", isPaused = true)
+            updateNotification(getString(R.string.panel_paused), isPaused = true)
             currentEventListener()?.onStateChanged("paused", elapsed, bytes)
         } catch (_: Exception) {
             currentEventListener()?.onAudioWarning("Unable to pause recording on this device.")
@@ -718,7 +760,7 @@ class ScreenRecordForegroundService : Service() {
     private fun resumeCapture() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || isStopping.get() || currentState != "paused") return
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) internalRecorder?.resume()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) encoder?.resume()
             mediaRecorder?.resume()
             if (pausedAtMs > 0L) {
                 accumulatedPausedMs += (System.currentTimeMillis() - pausedAtMs).coerceAtLeast(0L)
@@ -727,7 +769,7 @@ class ScreenRecordForegroundService : Service() {
             val elapsed = computeElapsedMs()
             val bytes = safeFileLength(tempOutputFile)
             updateStateSnapshot("recording", elapsed, bytes)
-            updateNotification("Recording screen…", isPaused = false)
+            updateNotification(getString(R.string.panel_recording), isPaused = false)
             currentEventListener()?.onStateChanged("recording", elapsed, bytes)
         } catch (_: Exception) {
             currentEventListener()?.onAudioWarning("Unable to resume recording on this device.")
@@ -756,11 +798,11 @@ class ScreenRecordForegroundService : Service() {
         var stopError: String? = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                internalRecorder?.stop()
+                encoder?.stop()
             } catch (ex: Exception) {
                 stopError = "Recording finalization failed: ${ex.message ?: "interrupted"}"
             }
-            internalRecorder = null
+            encoder = null
         }
         val recorder = mediaRecorder
         if (recorder != null) {
@@ -815,7 +857,6 @@ class ScreenRecordForegroundService : Service() {
         val targetFinalFile = finalOutputFile
         tempOutputFile = null
         finalOutputFile = null
-
         if (tempFile != null && targetFinalFile != null) {
             if (tempFile.exists() && tempFile.length() > 0L) {
                 var durationMs = elapsed
@@ -890,7 +931,8 @@ class ScreenRecordForegroundService : Service() {
                         } catch (_: Exception) {
                         }
                     }
-                } else {
+                } else if (!File(tempFile.path.removeSuffix(TEMP_SUFFIX) + JOURNAL_SUFFIX).exists()) {
+                    // With a journal the next look at the library recovers the recording instead.
                     try {
                         tempFile.delete()
                     } catch (_: Exception) {
@@ -904,6 +946,7 @@ class ScreenRecordForegroundService : Service() {
             }
         }
 
+        activeTempFile = null
         val callback = consumeStopCompletionListener()
         currentHasMicrophone = false
         currentHasInternalAudio = false
@@ -1004,7 +1047,7 @@ class ScreenRecordForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Screen Recording",
+                getString(R.string.tile_record),
                 NotificationManager.IMPORTANCE_LOW
             )
             val manager = getSystemService(NotificationManager::class.java)
@@ -1030,16 +1073,16 @@ class ScreenRecordForegroundService : Service() {
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Alking Screen Recorder")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setOngoing(true)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_tile_record)
         if (!showActions) return builder.build()
-        builder.addAction(0, "Stop", stopPending)
+        builder.addAction(0, getString(R.string.control_stop), stopPending)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             val toggleAction = if (isPaused) ACTION_RESUME else ACTION_PAUSE
-            val toggleLabel = if (isPaused) "Resume" else "Pause"
+            val toggleLabel = getString(if (isPaused) R.string.control_resume else R.string.control_pause)
             val toggleIntent = Intent(this, ScreenRecordForegroundService::class.java).apply { action = toggleAction }
             val togglePending = PendingIntent.getService(
                 this,
@@ -1052,4 +1095,10 @@ class ScreenRecordForegroundService : Service() {
 
         return builder.build()
     }
+}
+
+/** One video has one frame shape, so the user can pick the shape of the app they are about to open. */
+internal fun orientedSize(width: Int, height: Int, orientation: String): Pair<Int, Int> {
+    val swap = (orientation == "landscape" && width < height) || (orientation == "portrait" && width > height)
+    return if (swap) Pair(height, width) else Pair(width, height)
 }

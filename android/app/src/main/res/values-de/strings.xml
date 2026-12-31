@@ -15,4 +15,11 @@
     <string name="panel_saving">Wird gespeichert…</string>
     <string name="panel_notification">Zum Aufnehmen auf das schwebende Symbol tippen</string>
     <string name="panel_hide">Bis zum Öffnen der App ausblenden</string>
+    <string name="recording_to_gallery">Wird in der Galerie gespeichert…</string>
+    <string name="edit_running">Video wird verarbeitet…</string>
+    <string name="edit_captions">Sprache wird erkannt…</string>
+    <string name="edit_done">Dein Video ist fertig</string>
+    <string name="edit_failed">Das Video konnte nicht verarbeitet werden</string>
+    <string name="edit_cancel">Abbrechen</string>
+    <string name="edit_busy">Beende oder stoppe zuerst die Videoverarbeitung.</string>
 </resources>

@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.audiofx.NoiseSuppressor
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -24,6 +25,7 @@ import android.util.Base64
 import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.alking.cameraai.R
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
@@ -151,15 +153,14 @@ class AlkingScreenRecorderPlugin : Plugin() {
     private var pendingStopCall: PluginCall? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var stopTimeoutRunnable: Runnable? = null
-    private var isEditing = false
     private val isUpdating = AtomicBoolean(false)
-    private val isTranscribing = AtomicBoolean(false)
     @Volatile
     private var cancelTranscription = false
     private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun load() {
         super.load()
+        EditWork.listener = { state, percent, title -> notifyEdit(state, percent, title) }
         ScreenRecordForegroundService.setEventListener(object : ScreenRecordForegroundService.EventListener {
             override fun onStateChanged(state: String, elapsedMs: Long, recordedBytes: Long) {
                 val payload = JSObject().apply {
@@ -215,6 +216,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         ScreenRecordForegroundService.setEventListener(null)
+        EditWork.listener = null
+        VoiceoverRecorder.cancel(context)
         ScreenRecordForegroundService.setStopCompletionListener(null)
         synchronized(startLock) {
             pendingStartCall = null
@@ -227,6 +230,18 @@ class AlkingScreenRecorderPlugin : Plugin() {
         ioExecutor.shutdownNow()
         super.handleOnDestroy()
     }
+
+    private fun editPayload(state: String, percent: Int, title: Int) = JSObject()
+        .put("state", state)
+        .put("percent", percent)
+        .put("kind", if (title == R.string.edit_captions) "captions" else "video")
+
+    private fun notifyEdit(state: String, percent: Int, title: Int) {
+        mainHandler.post { notifyListeners("editProgress", editPayload(state, percent, title)) }
+    }
+
+    /** Editing and recording would compete for the same hardware encoder. */
+    private fun isBusy() = EditWork.isActive || ScreenRecordForegroundService.currentState != "idle"
 
     @PluginMethod
     fun getCapabilities(call: PluginCall) {
@@ -244,6 +259,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("supportsInternalAudio", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             put("availableStorageBytes", availableBytes)
             put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName)
+            put("supportsNoiseReduction", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && NoiseSuppressor.isAvailable())
+            if (EditWork.isActive) put("edit", editPayload("running", EditWork.percent, EditWork.title))
             put("canDrawOverlays", Settings.canDrawOverlays(context))
             put("activeState", snapshot.state)
             put("elapsedMs", snapshot.elapsedMs)
@@ -273,6 +290,11 @@ class AlkingScreenRecorderPlugin : Plugin() {
     fun startRecording(call: PluginCall) {
         if (ScreenRecordForegroundService.currentState != "idle") {
             call.reject("A recording session is already active.", "already_recording")
+            return
+        }
+
+        if (EditWork.isActive) {
+            call.reject("Finish or cancel the video processing first.", "edit_busy")
             return
         }
 
@@ -545,9 +567,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
         val dir = getRecordingsDirectory()
         val scheduled = runOnIoExecutor {
             try {
-                if (ScreenRecordForegroundService.currentState == "idle") {
-                    ScreenRecordForegroundService.cleanupAbandonedTempFiles(dir, null)
-                }
+                val recovered = ScreenRecordForegroundService.recoverInterruptedRecordings(dir)
                 val files = dir.listFiles { file ->
                     file.isFile &&
                         file.extension.equals("mp4", ignoreCase = true) &&
@@ -564,7 +584,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
                     val includeThumbnail = index < MAX_THUMBNAIL_LIST_COUNT
                     jsonList.put(inspectVideoFile(file, includeThumbnail))
                 }
-                val payload = JSObject().put("files", jsonList)
+                val payload = JSObject().put("files", jsonList).put("recoveredCount", recovered.size)
                 mainHandler.post { call.resolve(payload) }
             } catch (_: Exception) {
                 mainHandler.post { call.reject("Unable to enumerate recordings.", "storage_error") }
@@ -648,8 +668,8 @@ class AlkingScreenRecorderPlugin : Plugin() {
     }
 
     /**
-     * Compresses, merges, or hides an area by re-encoding into a new recording.
-     * `ids` holds the clips in order; `shortSide`, `bitrate` and `region` are optional.
+     * Makes a new recording from one or more others. `ids` holds the clips in order; every other
+     * field is one optional change, described by EditRequest in types.ts.
      */
     @PluginMethod
     fun editRecording(call: PluginCall) {
@@ -659,59 +679,81 @@ class AlkingScreenRecorderPlugin : Plugin() {
             call.reject("Invalid recording identifier.", "invalid_recording_id")
             return
         }
-        val shortSide = call.getInt("shortSide")
-        val region = call.getObject("region")?.let {
-            HiddenRegion(
+        fun region(key: String) = call.getObject(key)?.let {
+            FrameRegion(
                 it.optDouble("left").toFloat(), it.optDouble("top").toFloat(),
                 it.optDouble("width").toFloat(), it.optDouble("height").toFloat()
             )
         }
-        val captions = call.getArray("captions")?.let(Caption::listFromJson).orEmpty()
-        val title = call.getString("title").orEmpty().trim().take(MAX_TITLE_CHARS)
+        val voiceover = call.getObject("voiceover")
+        val cut = call.getObject("cut")?.let { it.optLong("startMs", 0L)..it.optLong("endMs", 0L) }
+        if (cut != null && (cut.first < 0L || cut.last - cut.first < MIN_TRIM_MS)) {
+            call.reject("The selected range is too short.", "edit_failed")
+            return
+        }
+        val request = EditSpec(
+            shortSide = call.getInt("shortSide"),
+            bitrate = call.getInt("bitrate"),
+            hidden = region("region"),
+            crop = region("crop"),
+            captions = call.getArray("captions")?.let(Caption::listFromJson).orEmpty(),
+            marks = call.getArray("marks")?.let(Mark::listFromJson).orEmpty(),
+            cut = cut,
+            speed = call.data.optDouble("speed", 1.0).toFloat().coerceIn(0.25f, 8f),
+            voice = if (voiceover == null) null else VoiceoverRecorder.take(context),
+            originalVolume = voiceover?.optDouble("originalVolume", 1.0)?.toFloat()?.coerceIn(0f, 1f) ?: 1f
+        )
         mainHandler.post {
-            // Recording and editing would compete for the same hardware encoder.
-            if (isEditing || isTranscribing.get() || ScreenRecordForegroundService.currentState != "idle") {
+            if (isBusy()) {
+                request.voice?.delete()
                 call.reject("Another recording or edit is in progress.", "edit_busy")
                 return@post
             }
-            val temp = File(context.externalCacheDir, "edit_${System.currentTimeMillis()}.mp4")
-            isEditing = true
-            try {
-                val free = StatFs(getRecordingsDirectory().path).availableBytes
-                check(free > files.sumOf { it.length() }) { "Not enough storage" }
-                RecordingEditor.start(context, files, temp, shortSide, call.getInt("bitrate"), region, captions) { error ->
-                    isEditing = false
-                    if (error != null || !runOnIoExecutor { finishEdit(call, files, temp, title, shortSide != null) }) {
-                        temp.delete()
-                        call.reject("Unable to edit this recording.", "edit_failed")
-                    }
+            val title = call.getString("title").orEmpty()
+            EditJob.start(context.applicationContext, files, request, title, getRecordingsDirectory()) { result ->
+                request.voice?.delete()
+                val file = result.getOrNull()
+                if (file == null) {
+                    val code = (result.exceptionOrNull() as? EditFailure)?.code ?: "edit_failed"
+                    call.reject("Unable to edit this recording.", code)
+                } else if (!runOnIoExecutor { call.resolve(JSObject().put("file", inspectVideoFile(file))) }) {
+                    // The screen is gone, but the file is in the library.
+                    call.resolve(JSObject())
                 }
-            } catch (_: Exception) {
-                isEditing = false
-                temp.delete()
-                call.reject("Unable to edit this recording.", "edit_failed")
             }
         }
     }
 
-    private fun finishEdit(call: PluginCall, sources: List<File>, temp: File, title: String, mustShrink: Boolean) {
-        if (mustShrink && temp.length() >= sources.sumOf { it.length() }) {
-            temp.delete()
-            call.reject("This recording is already compact.", "no_size_gain")
-            return
+    @PluginMethod
+    fun cancelEdit(call: PluginCall) {
+        EditWork.cancel()
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun startVoiceover(call: PluginCall) {
+        mainHandler.post {
+            try {
+                check(!isBusy() && hasAudioPermission())
+                VoiceoverRecorder.start(context)
+                call.resolve()
+            } catch (_: Exception) {
+                call.reject("The microphone could not be opened.", "mic_unavailable")
+            }
         }
-        val target = File(getRecordingsDirectory(), "alking_screen_${System.currentTimeMillis()}.mp4")
-        if (!temp.renameTo(target)) {
-            temp.delete()
-            call.reject("Unable to edit this recording.", "edit_failed")
-            return
+    }
+
+    /** With `discard` the sound is thrown away. */
+    @PluginMethod
+    fun stopVoiceover(call: PluginCall) {
+        mainHandler.post {
+            if (call.getBoolean("discard", false) == true) {
+                VoiceoverRecorder.cancel(context)
+                call.resolve(JSObject().put("recorded", false))
+            } else {
+                call.resolve(JSObject().put("recorded", VoiceoverRecorder.stop(context)))
+            }
         }
-        val id = target.nameWithoutExtension
-        val audio = sources.map { RecorderStore.entry(context, it.nameWithoutExtension).optString("audio") }
-        RecorderStore.update(context, id, "audio", audio.distinct().singleOrNull().orEmpty())
-        if (title.isNotEmpty()) RecorderStore.update(context, id, "title", title)
-        val meta = inspectVideoFile(target)
-        mainHandler.post { call.resolve(JSObject().put("file", meta)) }
     }
 
     @PluginMethod
@@ -749,36 +791,42 @@ class AlkingScreenRecorderPlugin : Plugin() {
             return
         }
         val language = call.getString("language").orEmpty().takeIf { it in CAPTION_LANGUAGES }.orEmpty()
-        if (isEditing || ScreenRecordForegroundService.currentState != "idle" ||
-            !isTranscribing.compareAndSet(false, true)
+        val app = context.applicationContext
+        cancelTranscription = false
+        if (ScreenRecordForegroundService.currentState != "idle" ||
+            !EditWork.begin(app, R.string.edit_captions) { cancelTranscription = true }
         ) {
             call.reject("Another recording or edit is in progress.", "edit_busy")
             return
         }
-        cancelTranscription = false
         Thread({
+            var outcome = EditWork.Outcome.FAILED
             try {
-                SpeechCaptions.downloadModel(context, captionProgress("download"))
+                SpeechCaptions.downloadModel(app, captionProgress("download"))
                 val captions = SpeechCaptions.transcribe(
-                    context, file, language, { cancelTranscription }, captionProgress("transcribe")
+                    app, file, language, { cancelTranscription }, captionProgress("transcribe")
                 )
                 storeCaptions(file, captions)
+                outcome = EditWork.Outcome.DONE
                 call.resolve(JSObject().put("captions", Caption.listToJson(captions)))
             } catch (_: Throwable) {
                 // Also covers a missing native library on unsupported processors.
+                if (cancelTranscription) outcome = EditWork.Outcome.CANCELLED
                 call.reject("Unable to create captions.", "captions_failed")
             } finally {
-                isTranscribing.set(false)
+                EditWork.end(app, outcome)
             }
         }, "AlkingCaptions").start()
     }
 
     private fun captionProgress(stage: String): (Int) -> Unit {
+        val app = context.applicationContext
         var last = -1
         return { percent ->
             check(!cancelTranscription) { "Cancelled" }
             if (percent != last) {
                 last = percent
+                EditWork.progress(app, percent)
                 val payload = JSObject().put("stage", stage).put("percent", percent)
                 mainHandler.post { notifyListeners("captionProgress", payload) }
             }
@@ -877,7 +925,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
                 }
                 mainHandler.post {
                     // Installing closes the app, which would cut off a recording or an edit.
-                    if (isEditing || isTranscribing.get() || ScreenRecordForegroundService.currentState != "idle") {
+                    if (isBusy()) {
                         call.resolve(JSObject().put("status", "busy"))
                         return@post
                     }
@@ -980,6 +1028,32 @@ class AlkingScreenRecorderPlugin : Plugin() {
             call.resolve(JSObject().put("shared", true))
         } catch (_: ActivityNotFoundException) {
             call.reject("No compatible app is available to share this video.", "share_failed")
+        } catch (_: Exception) {
+            call.reject("Unable to share the recording file.", "share_failed")
+        }
+    }
+
+    /** Shares several recordings at once. */
+    @PluginMethod
+    fun shareRecordings(call: PluginCall) {
+        val files = call.getArray("ids")?.toList<String>().orEmpty()
+            .mapNotNull { resolveRecordingFile(it) }.filter { it.isFile && it.length() > 0L }
+        if (files.isEmpty()) {
+            call.reject("Invalid recording identifier.", "invalid_recording_id")
+            return
+        }
+        try {
+            val uris = ArrayList(files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) })
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "video/mp4"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                clipData = ClipData.newRawUri("Screen recordings", uris[0]).apply {
+                    uris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            call.resolve(JSObject().put("shared", true))
         } catch (_: Exception) {
             call.reject("Unable to share the recording file.", "share_failed")
         }

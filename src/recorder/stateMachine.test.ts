@@ -1,3 +1,4 @@
+import { classifyInterruption } from './stateMachine';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -179,4 +180,15 @@ test('countdown can follow web consent, and an idle UI can adopt a paused native
   );
   assert.equal(adopted.state, 'paused');
   assert.equal(computeElapsedDurationMs(adopted, 99_000), 5_000);
+});
+
+test('interruptions lead to advice that fits their cause', () => {
+  assert.equal(
+    classifyInterruption('Insufficient storage space to start screen recording.'),
+    'low_storage',
+  );
+  assert.equal(classifyInterruption('Failed to initialize screen video encoder.'), 'encoder_error');
+  assert.equal(classifyInterruption('Failed to start recording: boom'), 'encoder_error');
+  assert.equal(classifyInterruption('System denied MediaProjection session.'), 'permission_denied');
+  assert.equal(classifyInterruption('Stopped by Android system controls.'), 'interrupted');
 });

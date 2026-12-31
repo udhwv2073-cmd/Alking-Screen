@@ -109,4 +109,31 @@ class RecordingHelpersTest {
         assertEquals("درس 1", RecordingGallery.safeFileName(" درس 1 ", "id"))
         assertEquals("id", RecordingGallery.safeFileName("...", "id"))
     }
+
+    @Test
+    fun gainIsClampedAndLeavesTheOriginalLevelAlone() {
+        val samples = shortArrayOf(100, -100, 30000, -30000)
+        applyGain(samples, 1f)
+        assertArrayEquals(shortArrayOf(100, -100, 30000, -30000), samples)
+        applyGain(samples, 2f)
+        assertArrayEquals(shortArrayOf(200, -200, 32767, -32768), samples)
+        applyGain(samples, 0f)
+        assertArrayEquals(shortArrayOf(0, 0, 0, 0), samples)
+    }
+
+    @Test
+    fun frameShapeFollowsTheChosenOrientation() {
+        assertEquals(Pair(1080, 2400), orientedSize(1080, 2400, "auto"))
+        assertEquals(Pair(2400, 1080), orientedSize(1080, 2400, "landscape"))
+        assertEquals(Pair(2400, 1080), orientedSize(2400, 1080, "landscape"))
+        assertEquals(Pair(1080, 2400), orientedSize(2400, 1080, "portrait"))
+    }
+
+    @Test
+    fun removingAPartKeepsBothSidesAndDropsSlivers() {
+        assertEquals(listOf(0L..2_000L, 5_000L..9_000L), RecordingEditor.keptParts(9_000L, 2_000L..5_000L))
+        assertEquals(listOf(5_000L..9_000L), RecordingEditor.keptParts(9_000L, 0L..5_000L))
+        assertEquals(listOf(0L..2_000L), RecordingEditor.keptParts(9_000L, 2_000L..8_950L))
+        assertEquals(emptyList<LongRange>(), RecordingEditor.keptParts(9_000L, 0L..9_000L))
+    }
 }

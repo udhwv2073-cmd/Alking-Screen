@@ -1,4 +1,5 @@
-import type { ScreenRecorderState } from '../recorder/types';
+import type { PresetId } from '../recorder/config';
+import type { RecorderErrorCode, ScreenRecorderState } from '../recorder/types';
 
 export type Locale = 'en' | 'de' | 'ar';
 
@@ -53,6 +54,12 @@ export interface TranslationDictionary {
     hideArea: string;
     merge: string;
     saveGif: string;
+    select: string;
+    cutOut: string;
+    speed: string;
+    voiceover: string;
+    marks: string;
+    crop: string;
   };
   update: {
     title: string;
@@ -161,17 +168,19 @@ export interface TranslationDictionary {
     trashHint: string;
     daysLeft: string;
     unlockTitle: string;
-    editing: string;
     editedNotice: string;
-    editFailedNotice: string;
     gifSavedNotice: string;
     gifFailedNotice: string;
     hideHint: string;
     hideSave: string;
     compressHint: string;
-    mergeHint: string;
     galleryOnlyNotice: string;
     keepInApp: string;
+    recoveredNotice: string;
+    selectHint: string;
+    deletedManyNotice: string;
+    deleteManyConfirm: string;
+    editTitle: string;
   };
   settings: {
     title: string;
@@ -231,7 +240,59 @@ export interface TranslationDictionary {
     overlayDenied: string;
     cameraBubble: string;
     cameraBubbleDesc: string;
+    orientation: string;
+    orientationAuto: string;
+    orientationHint: string;
+    microphoneVolume: string;
+    deviceVolume: string;
+    noiseReduction: string;
+    noiseReductionDesc: string;
+    noiseReductionUnavailable: string;
+    showWelcome: string;
   };
+  presets: Record<PresetId | 'label', string>;
+  welcome: {
+    title: string;
+    consentTitle: string;
+    consentBody: string;
+    savedTitle: string;
+    savedBodyAndroid: string;
+    savedBodyWeb: string;
+    panelTitle: string;
+    panelBody: string;
+    next: string;
+    done: string;
+  };
+  tools: {
+    processing: string;
+    listening: string;
+    cancelled: string;
+    speedHint: string;
+    cropHint: string;
+    cropFreeHint: string;
+    cropFree: string;
+    cropSave: string;
+    markText: string;
+    markArrow: string;
+    markTextHint: string;
+    markArrowHint: string;
+    markPosition: string;
+    markDuration: string;
+    markToEnd: string;
+    markColor: string;
+    markSave: string;
+    voiceHint: string;
+    voiceStart: string;
+    voiceStop: string;
+    voiceRedo: string;
+    voiceReady: string;
+    voiceMute: string;
+    voiceQuiet: string;
+    voiceFull: string;
+    voiceSave: string;
+  };
+  /** What went wrong, and what the user can do about it. */
+  errors: Record<RecorderErrorCode, string>;
 }
 
 export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
@@ -273,6 +334,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       hideArea: 'Hide area',
       merge: 'Merge clips',
       saveGif: 'Save as GIF',
+      select: 'Select',
+      cutOut: 'Remove this part',
+      speed: 'Speed',
+      voiceover: 'Voice-over',
+      marks: 'Text and arrows',
+      crop: 'Crop',
     },
     update: {
       title: 'Update available:',
@@ -396,17 +463,19 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trashHint: 'Deleted recordings can be restored for 30 days. They still use storage until then.',
       daysLeft: 'days left',
       unlockTitle: 'Unlock recordings',
-      editing: 'Working… keep the app open.',
       editedNotice: 'Saved as a new recording.',
-      editFailedNotice: 'Nothing was changed. The clip may already be compact, or space is low.',
       gifSavedNotice: 'GIF saved to Pictures/Alking Screen.',
       gifFailedNotice: 'Unable to create the GIF.',
       hideHint: 'Drag on the video to mark the area. It is hidden for the whole clip.',
       hideSave: 'Hide and save',
       compressHint: 'Choose a smaller size. The original stays.',
-      mergeHint: 'Tap clips in the order you want them.',
       galleryOnlyNotice: 'New recordings are kept only in the phone gallery (Alking Screen album), so they do not appear here.',
       keepInApp: 'Keep them here too',
+      recoveredNotice: 'A recording that was cut off has been recovered.',
+      selectHint: 'Tap recordings to select them. Clips are merged in the order you tap.',
+      deletedManyNotice: 'Moved to the trash for 30 days.',
+      deleteManyConfirm: 'Move the selected recordings to the trash?',
+      editTitle: 'Edit',
     },
     settings: {
       title: 'Settings',
@@ -469,6 +538,83 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       overlayDenied: 'Allow the requested permission to use this option.',
       cameraBubble: 'Camera bubble',
       cameraBubbleDesc: 'Shows the front camera on screen while recording. Drag it to move it.',
+      orientation: 'Video shape',
+      orientationAuto: 'Automatic',
+      orientationHint: 'A video keeps one shape. For a game that opens sideways, choose landscape first to avoid black bars.',
+      microphoneVolume: 'Microphone level',
+      deviceVolume: 'Device audio level',
+      noiseReduction: 'Noise reduction',
+      noiseReductionDesc: 'Reduces background noise in the microphone.',
+      noiseReductionUnavailable: 'This device does not offer noise reduction.',
+      showWelcome: 'Show the introduction again',
+    },
+    presets: {
+      label: 'Quick setup',
+      game: 'Gaming',
+      lesson: 'Tutorial',
+      small: 'Small file',
+    },
+    welcome: {
+      title: 'Welcome to Alking Screen',
+      consentTitle: 'You decide every time',
+      consentBody: 'Before each recording, the system asks for your permission. Nothing is recorded in secret or uploaded by this app.',
+      savedTitle: 'Where your videos are',
+      savedBodyAndroid: 'Finished videos appear under Recordings, and a copy goes to the Alking Screen album in your gallery. You can change this in Settings.',
+      savedBodyWeb: 'Finished videos stay in this browser under Recordings. Download the ones you want to keep, because clearing browser data removes them.',
+      panelTitle: 'Control it from any app',
+      panelBody: 'Turn on the floating control panel in Settings to start, pause and stop without opening this app. It hides while recording, so it is not in the video.',
+      next: 'Next',
+      done: 'Start using the app',
+    },
+    tools: {
+      processing: 'Processing the video. You can leave the app.',
+      listening: 'Recognising speech. You can leave the app.',
+      cancelled: 'Cancelled. Nothing was changed.',
+      speedHint: 'Choose a speed. The sound changes with the video.',
+      cropHint: 'Choose a shape, then drag the frame over what matters.',
+      cropFreeHint: 'Drag on the video to mark the part to keep.',
+      cropFree: 'Free',
+      cropSave: 'Crop and save',
+      markText: 'Text',
+      markArrow: 'Arrow',
+      markTextHint: 'Write the text, then tap the video where it should appear.',
+      markArrowHint: 'Drag on the video from the start of the arrow to its tip.',
+      markPosition: 'Moment in the video',
+      markDuration: 'Shown for',
+      markToEnd: 'To the end',
+      markColor: 'Colour',
+      markSave: 'Add to video',
+      voiceHint: 'The video plays without sound while you speak. Stop when you are done.',
+      voiceStart: 'Record my voice',
+      voiceStop: 'Stop',
+      voiceRedo: 'Record again',
+      voiceReady: 'Your voice is recorded. How loud should the original sound be?',
+      voiceMute: 'Off',
+      voiceQuiet: 'Quiet',
+      voiceFull: 'Unchanged',
+      voiceSave: 'Add to video',
+    },
+    errors: {
+      not_supported: 'Screen recording is not supported here. Use the Android app or a desktop browser.',
+      insecure_context: 'Recording needs a secure page. Open the address with https.',
+      consent_cancelled: 'You did not allow screen recording. Tap again and choose Start.',
+      permission_denied: 'The system did not allow the recording. Try again and allow it.',
+      mic_permission_denied: 'The microphone is not allowed. Allow it in the phone settings for this app.',
+      encoder_error: 'The video could not be recorded. Choose a lower resolution or frame rate, then try again.',
+      storage_quota_exceeded: 'Storage is full. Delete something you no longer need, then try again.',
+      low_storage: 'There is not enough free space. Free some up, then try again.',
+      stop_in_progress: 'The recording is being saved. Please wait a moment.',
+      recording_finalize_failed: 'The recording could not be completed. Open Recordings; the app tries to recover it there.',
+      invalid_recording_id: 'This recording no longer exists. Refresh the list.',
+      delete_failed: 'The recording could not be deleted. Try again.',
+      share_failed: 'Sharing did not work. Try another app.',
+      interrupted: 'The system interrupted the recording. Start it again.',
+      edit_busy: 'Another recording or video is still being processed. Wait until it is done, or cancel it.',
+      edit_cancelled: 'Cancelled. Nothing was changed.',
+      edit_failed: 'The video could not be processed. The original is unchanged.',
+      no_size_gain: 'This video is already small, so nothing was changed.',
+      mic_unavailable: 'The microphone could not be opened. Close other apps that use it.',
+      unknown: 'Something went wrong. Try again.',
     },
   },
   de: {
@@ -509,6 +655,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       hideArea: 'Bereich verbergen',
       merge: 'Clips verbinden',
       saveGif: 'Als GIF speichern',
+      select: 'Auswählen',
+      cutOut: 'Teil entfernen',
+      speed: 'Tempo',
+      voiceover: 'Kommentar',
+      marks: 'Text und Pfeile',
+      crop: 'Bildausschnitt',
     },
     update: {
       title: 'Update verfügbar:',
@@ -632,17 +784,19 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trashHint: 'Gelöschte Aufnahmen lassen sich 30 Tage lang wiederherstellen. Bis dahin belegen sie Speicher.',
       daysLeft: 'Tage übrig',
       unlockTitle: 'Aufnahmen entsperren',
-      editing: 'Wird bearbeitet… App geöffnet lassen.',
       editedNotice: 'Als neue Aufnahme gespeichert.',
-      editFailedNotice: 'Nichts geändert. Der Clip ist evtl. schon klein oder der Speicher knapp.',
       gifSavedNotice: 'GIF in Pictures/Alking Screen gespeichert.',
       gifFailedNotice: 'GIF konnte nicht erstellt werden.',
       hideHint: 'Ziehe auf dem Video, um den Bereich zu markieren. Er bleibt im ganzen Clip verborgen.',
       hideSave: 'Verbergen und speichern',
       compressHint: 'Wähle eine kleinere Größe. Das Original bleibt.',
-      mergeHint: 'Tippe die Clips in der gewünschten Reihenfolge an.',
       galleryOnlyNotice: 'Neue Aufnahmen bleiben nur in der Handy-Galerie (Album Alking Screen) und erscheinen deshalb nicht hier.',
       keepInApp: 'Auch hier behalten',
+      recoveredNotice: 'Eine abgebrochene Aufnahme wurde wiederhergestellt.',
+      selectHint: 'Tippe auf Aufnahmen, um sie auszuwählen. Beim Verbinden zählt die Reihenfolge.',
+      deletedManyNotice: 'Für 30 Tage in den Papierkorb verschoben.',
+      deleteManyConfirm: 'Ausgewählte Aufnahmen in den Papierkorb verschieben?',
+      editTitle: 'Bearbeiten',
     },
     settings: {
       title: 'Einstellungen',
@@ -705,6 +859,83 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       overlayDenied: 'Erteile die angefragte Berechtigung, um diese Option zu nutzen.',
       cameraBubble: 'Kamera-Blase',
       cameraBubbleDesc: 'Zeigt die Frontkamera während der Aufnahme. Zum Verschieben ziehen.',
+      orientation: 'Videoformat',
+      orientationAuto: 'Automatisch',
+      orientationHint: 'Ein Video behält ein Format. Wähle vor einem Spiel im Querformat „Querformat“, um schwarze Balken zu vermeiden.',
+      microphoneVolume: 'Mikrofonlautstärke',
+      deviceVolume: 'Lautstärke des Gerätetons',
+      noiseReduction: 'Rauschunterdrückung',
+      noiseReductionDesc: 'Verringert Hintergrundgeräusche im Mikrofon.',
+      noiseReductionUnavailable: 'Dieses Gerät bietet keine Rauschunterdrückung.',
+      showWelcome: 'Einführung erneut zeigen',
+    },
+    presets: {
+      label: 'Schnelleinstellung',
+      game: 'Spiele',
+      lesson: 'Erklärvideo',
+      small: 'Kleine Datei',
+    },
+    welcome: {
+      title: 'Willkommen bei Alking Screen',
+      consentTitle: 'Du entscheidest jedes Mal',
+      consentBody: 'Vor jeder Aufnahme fragt das System nach deiner Erlaubnis. Nichts wird heimlich aufgenommen oder von dieser App hochgeladen.',
+      savedTitle: 'Wo deine Videos liegen',
+      savedBodyAndroid: 'Fertige Videos stehen unter Aufnahmen, eine Kopie liegt im Album Alking Screen deiner Galerie. Das lässt sich in den Einstellungen ändern.',
+      savedBodyWeb: 'Fertige Videos bleiben in diesem Browser unter Aufnahmen. Lade herunter, was du behalten willst, denn beim Löschen der Browserdaten gehen sie verloren.',
+      panelTitle: 'Steuerung aus jeder App',
+      panelBody: 'Schalte in den Einstellungen das schwebende Bedienfeld ein, um ohne diese App zu starten, zu pausieren und zu stoppen. Während der Aufnahme ist es ausgeblendet und nicht im Video.',
+      next: 'Weiter',
+      done: 'Los geht’s',
+    },
+    tools: {
+      processing: 'Das Video wird verarbeitet. Du kannst die App verlassen.',
+      listening: 'Sprache wird erkannt. Du kannst die App verlassen.',
+      cancelled: 'Abgebrochen. Nichts wurde geändert.',
+      speedHint: 'Wähle ein Tempo. Der Ton passt sich an.',
+      cropHint: 'Wähle ein Format und ziehe den Rahmen auf das Wichtige.',
+      cropFreeHint: 'Ziehe auf dem Video, um den Teil zu markieren, der bleibt.',
+      cropFree: 'Frei',
+      cropSave: 'Zuschneiden und speichern',
+      markText: 'Text',
+      markArrow: 'Pfeil',
+      markTextHint: 'Schreibe den Text und tippe im Video auf die Stelle.',
+      markArrowHint: 'Ziehe im Video vom Anfang des Pfeils bis zur Spitze.',
+      markPosition: 'Stelle im Video',
+      markDuration: 'Sichtbar für',
+      markToEnd: 'Bis zum Ende',
+      markColor: 'Farbe',
+      markSave: 'In Video einfügen',
+      voiceHint: 'Das Video läuft ohne Ton, während du sprichst. Stoppe, wenn du fertig bist.',
+      voiceStart: 'Stimme aufnehmen',
+      voiceStop: 'Stopp',
+      voiceRedo: 'Neu aufnehmen',
+      voiceReady: 'Deine Stimme ist aufgenommen. Wie laut soll der Originalton sein?',
+      voiceMute: 'Aus',
+      voiceQuiet: 'Leise',
+      voiceFull: 'Unverändert',
+      voiceSave: 'In Video einfügen',
+    },
+    errors: {
+      not_supported: 'Bildschirmaufnahme wird hier nicht unterstützt. Nutze die Android-App oder einen Desktop-Browser.',
+      insecure_context: 'Die Aufnahme braucht eine sichere Seite. Öffne die Adresse mit https.',
+      consent_cancelled: 'Die Aufnahme wurde nicht erlaubt. Tippe erneut und wähle „Starten“.',
+      permission_denied: 'Das System hat die Aufnahme nicht erlaubt. Versuche es erneut und stimme zu.',
+      mic_permission_denied: 'Das Mikrofon ist nicht erlaubt. Erlaube es in den Einstellungen für diese App.',
+      encoder_error: 'Das Video ließ sich nicht aufnehmen. Wähle eine niedrigere Auflösung oder Bildrate.',
+      storage_quota_exceeded: 'Der Speicher ist voll. Lösche etwas und versuche es erneut.',
+      low_storage: 'Es ist zu wenig Speicher frei. Schaffe Platz und versuche es erneut.',
+      stop_in_progress: 'Die Aufnahme wird gerade gespeichert. Bitte warte kurz.',
+      recording_finalize_failed: 'Die Aufnahme konnte nicht abgeschlossen werden. Öffne Aufnahmen; dort versucht die App, sie zu retten.',
+      invalid_recording_id: 'Diese Aufnahme gibt es nicht mehr. Aktualisiere die Liste.',
+      delete_failed: 'Die Aufnahme konnte nicht gelöscht werden. Versuche es erneut.',
+      share_failed: 'Teilen hat nicht geklappt. Versuche eine andere App.',
+      interrupted: 'Das System hat die Aufnahme unterbrochen. Starte sie erneut.',
+      edit_busy: 'Eine andere Aufnahme oder Bearbeitung läuft noch. Warte, bis sie fertig ist, oder brich sie ab.',
+      edit_cancelled: 'Abgebrochen. Nichts wurde geändert.',
+      edit_failed: 'Das Video konnte nicht verarbeitet werden. Das Original ist unverändert.',
+      no_size_gain: 'Dieses Video ist schon klein, daher wurde nichts geändert.',
+      mic_unavailable: 'Das Mikrofon ließ sich nicht öffnen. Schließe andere Apps, die es verwenden.',
+      unknown: 'Etwas ist schiefgelaufen. Versuche es erneut.',
     },
   },
   ar: {
@@ -745,6 +976,12 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       hideArea: 'تمويه جزء',
       merge: 'دمج مقاطع',
       saveGif: 'حفظ كصورة GIF',
+      select: 'تحديد',
+      cutOut: 'حذف هذا الجزء',
+      speed: 'السرعة',
+      voiceover: 'تعليق صوتي',
+      marks: 'نص وأسهم',
+      crop: 'قص الإطار',
     },
     update: {
       title: 'تحديث جديد متاح:',
@@ -868,17 +1105,19 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       trashHint: 'يمكن استعادة التسجيلات المحذوفة خلال 30 يومًا، وتبقى تشغل مساحة حتى ذلك الحين.',
       daysLeft: 'يومًا متبقيًا',
       unlockTitle: 'فتح قفل التسجيلات',
-      editing: 'جاري المعالجة… أبقِ التطبيق مفتوحًا.',
       editedNotice: 'تم الحفظ كتسجيل جديد.',
-      editFailedNotice: 'لم يتغير شيء. قد يكون المقطع مضغوطًا أصلًا أو المساحة غير كافية.',
       gifSavedNotice: 'تم حفظ GIF في المعرض، ألبوم Alking Screen.',
       gifFailedNotice: 'تعذر إنشاء GIF.',
       hideHint: 'اسحب على الفيديو لتحديد الجزء. يُموَّه طوال المقطع.',
       hideSave: 'تمويه وحفظ',
       compressHint: 'اختر حجمًا أصغر. يبقى الأصل كما هو.',
-      mergeHint: 'اضغط على المقاطع بالترتيب الذي تريده.',
       galleryOnlyNotice: 'التسجيلات الجديدة تُحفظ في معرض الهاتف فقط (ألبوم Alking Screen)، لذلك لا تظهر هنا.',
       keepInApp: 'إبقاؤها هنا أيضًا',
+      recoveredNotice: 'استُرجع تسجيل كان قد انقطع.',
+      selectHint: 'اضغط على التسجيلات لتحديدها. يتم الدمج بترتيب الضغط.',
+      deletedManyNotice: 'نُقلت إلى سلة المحذوفات لمدة 30 يومًا.',
+      deleteManyConfirm: 'نقل التسجيلات المحددة إلى سلة المحذوفات؟',
+      editTitle: 'تعديل',
     },
     settings: {
       title: 'الإعدادات',
@@ -941,6 +1180,83 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       overlayDenied: 'اسمح بالإذن المطلوب لاستخدام هذا الخيار.',
       cameraBubble: 'دائرة الكاميرا',
       cameraBubbleDesc: 'تعرض الكاميرا الأمامية على الشاشة أثناء التسجيل. اسحبها لتحريكها.',
+      orientation: 'شكل الفيديو',
+      orientationAuto: 'تلقائي',
+      orientationHint: 'للفيديو شكل واحد من بدايته. إذا كانت اللعبة تفتح بالعرض فاختر «أفقي» قبل التسجيل لتجنب الحواف السوداء.',
+      microphoneVolume: 'مستوى الميكروفون',
+      deviceVolume: 'مستوى صوت الجهاز',
+      noiseReduction: 'تقليل الضجيج',
+      noiseReductionDesc: 'يخفف أصوات الخلفية في الميكروفون.',
+      noiseReductionUnavailable: 'هذا الجهاز لا يوفر تقليل الضجيج.',
+      showWelcome: 'عرض شاشة الترحيب مجددًا',
+    },
+    presets: {
+      label: 'إعداد سريع',
+      game: 'ألعاب',
+      lesson: 'شرح',
+      small: 'حجم صغير',
+    },
+    welcome: {
+      title: 'أهلًا بك في Alking Screen',
+      consentTitle: 'القرار لك في كل مرة',
+      consentBody: 'قبل كل تسجيل يطلب النظام موافقتك. لا يُسجَّل شيء خفية، ولا يرفع التطبيق شيئًا إلى الإنترنت.',
+      savedTitle: 'أين تجد الفيديوهات',
+      savedBodyAndroid: 'تظهر الفيديوهات في قسم التسجيلات، وتُحفظ نسخة في المعرض بألبوم Alking Screen. يمكنك تغيير ذلك من الإعدادات.',
+      savedBodyWeb: 'تبقى الفيديوهات داخل هذا المتصفح في قسم التسجيلات. نزّل ما تريد الاحتفاظ به، لأن مسح بيانات المتصفح يحذفها.',
+      panelTitle: 'تحكم من أي تطبيق',
+      panelBody: 'فعّل لوحة التحكم العائمة من الإعدادات لتبدأ التسجيل وتوقفه دون فتح التطبيق. تختفي أثناء التسجيل فلا تظهر في الفيديو.',
+      next: 'التالي',
+      done: 'ابدأ الاستخدام',
+    },
+    tools: {
+      processing: 'جاري معالجة الفيديو. يمكنك مغادرة التطبيق.',
+      listening: 'جاري التعرف على الكلام. يمكنك مغادرة التطبيق.',
+      cancelled: 'أُلغيت العملية ولم يتغير شيء.',
+      speedHint: 'اختر السرعة. يتغير الصوت مع الفيديو.',
+      cropHint: 'اختر الشكل، ثم اسحب الإطار فوق الجزء المهم.',
+      cropFreeHint: 'اسحب على الفيديو لتحديد الجزء الذي سيبقى.',
+      cropFree: 'حر',
+      cropSave: 'قص وحفظ',
+      markText: 'نص',
+      markArrow: 'سهم',
+      markTextHint: 'اكتب النص، ثم اضغط على مكانه في الفيديو.',
+      markArrowHint: 'اسحب على الفيديو من بداية السهم إلى رأسه.',
+      markPosition: 'اللحظة في الفيديو',
+      markDuration: 'مدة الظهور',
+      markToEnd: 'حتى النهاية',
+      markColor: 'اللون',
+      markSave: 'إضافة إلى الفيديو',
+      voiceHint: 'يعمل الفيديو بلا صوت بينما تتكلم. أوقفه عندما تنتهي.',
+      voiceStart: 'سجّل صوتي',
+      voiceStop: 'إيقاف',
+      voiceRedo: 'إعادة التسجيل',
+      voiceReady: 'سُجّل صوتك. ما مستوى الصوت الأصلي للفيديو؟',
+      voiceMute: 'بلا صوت',
+      voiceQuiet: 'منخفض',
+      voiceFull: 'كما هو',
+      voiceSave: 'إضافة إلى الفيديو',
+    },
+    errors: {
+      not_supported: 'تسجيل الشاشة غير مدعوم هنا. استخدم تطبيق أندرويد أو متصفحًا على الحاسوب.',
+      insecure_context: 'التسجيل يحتاج صفحة آمنة. افتح العنوان ببادئة https.',
+      consent_cancelled: 'لم توافق على تسجيل الشاشة. اضغط مجددًا واختر البدء.',
+      permission_denied: 'لم يسمح النظام بالتسجيل. حاول مجددًا ووافق على الطلب.',
+      mic_permission_denied: 'الميكروفون غير مسموح. اسمح به لهذا التطبيق من إعدادات الهاتف.',
+      encoder_error: 'تعذر تسجيل الفيديو. اختر دقة أو معدل إطارات أقل ثم حاول مجددًا.',
+      storage_quota_exceeded: 'المساحة ممتلئة. احذف ما لا تحتاجه ثم حاول مجددًا.',
+      low_storage: 'المساحة الحرة لا تكفي. حرّر مساحة ثم حاول مجددًا.',
+      stop_in_progress: 'يجري حفظ التسجيل الآن. انتظر لحظة.',
+      recording_finalize_failed: 'تعذر إكمال التسجيل. افتح قسم التسجيلات، وسيحاول التطبيق استرجاعه.',
+      invalid_recording_id: 'هذا التسجيل لم يعد موجودًا. حدّث القائمة.',
+      delete_failed: 'تعذر حذف التسجيل. حاول مجددًا.',
+      share_failed: 'تعذرت المشاركة. جرّب تطبيقًا آخر.',
+      interrupted: 'قاطع النظام التسجيل. ابدأه من جديد.',
+      edit_busy: 'يوجد تسجيل أو معالجة جارية. انتظر حتى تنتهي أو ألغها.',
+      edit_cancelled: 'أُلغيت العملية ولم يتغير شيء.',
+      edit_failed: 'تعذرت معالجة الفيديو. بقي الأصل كما هو.',
+      no_size_gain: 'الفيديو صغير أصلًا، لذلك لم يتغير شيء.',
+      mic_unavailable: 'تعذر فتح الميكروفون. أغلق التطبيقات الأخرى التي تستخدمه.',
+      unknown: 'حدث خطأ. حاول مجددًا.',
     },
   },
 };

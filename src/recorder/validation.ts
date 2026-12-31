@@ -1,4 +1,4 @@
-import { DEFAULT_RECORDER_SETTINGS } from './config.ts';
+import { DEFAULT_RECORDER_SETTINGS, MAX_VOLUME } from './config.ts';
 import type { NativeRecordingFile } from './nativeBridge.ts';
 import type {
   AudioSourceKind,
@@ -9,6 +9,7 @@ import type {
   RecordingMetadata,
   RecordingResolution,
   ScreenRecorderSettings,
+  VideoOrientation,
   VideoQualityPreset,
 } from './types.ts';
 
@@ -25,6 +26,7 @@ const VALID_QUALITIES = new Set<VideoQualityPreset>([
   'ultra',
 ]);
 const VALID_COUNTDOWNS = new Set<CountdownSeconds>([0, 3, 5, 10]);
+const VALID_ORIENTATIONS = new Set<VideoOrientation>(['auto', 'portrait', 'landscape']);
 const VALID_MAX_DURATIONS = new Set<MaxDurationMinutes>([0, 5, 15, 30, 60]);
 
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -76,6 +78,10 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
       : DEFAULT_RECORDER_SETTINGS.keepAppCopy;
 
   const optIn = (value: unknown) => value === true;
+  const volume = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(MAX_VOLUME, Math.max(0, Math.round(value)))
+      : 100;
 
   return {
     resolution,
@@ -92,6 +98,12 @@ export function sanitizeRecorderSettings(raw: unknown): ScreenRecorderSettings {
     floatingControls: optIn(obj.floatingControls),
     cameraBubble: optIn(obj.cameraBubble),
     lockLibrary: optIn(obj.lockLibrary),
+    orientation: VALID_ORIENTATIONS.has(obj.orientation as VideoOrientation)
+      ? (obj.orientation as VideoOrientation)
+      : DEFAULT_RECORDER_SETTINGS.orientation,
+    microphoneVolume: volume(obj.microphoneVolume),
+    deviceVolume: volume(obj.deviceVolume),
+    noiseReduction: obj.noiseReduction !== false,
   };
 }
 

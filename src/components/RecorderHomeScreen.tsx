@@ -15,7 +15,14 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { estimateRemainingMs, formatBytes, formatDuration } from '../recorder/config';
+import {
+  activePreset,
+  estimateRemainingMs,
+  formatBytes,
+  formatDuration,
+  RECORDING_PRESETS,
+  type PresetId,
+} from '../recorder/config';
 import type {
   RecorderError,
   RecordingMetadata,
@@ -43,6 +50,7 @@ interface RecorderHomeScreenProps {
   onResumeRecording: () => void;
   onCancelCountdown: () => void;
   onToggleMicrophone: () => void;
+  onSelectPreset: (preset: PresetId) => void;
   onOpenSettings: () => void;
   onOpenRecordings: () => void;
   onDismissCompleted: () => void;
@@ -66,6 +74,7 @@ export function RecorderHomeScreen({
   onResumeRecording,
   onCancelCountdown,
   onToggleMicrophone,
+  onSelectPreset,
   onOpenSettings,
   onOpenRecordings,
   onDismissCompleted,
@@ -215,9 +224,7 @@ export function RecorderHomeScreen({
               </h1>
 
               <p className="mt-1.5 max-w-sm text-balance text-xs leading-relaxed text-[#98A0AD] sm:text-sm">
-                {state === 'error' && error?.message
-                  ? error.message
-                  : t.home.subtitle}
+                {state === 'error' && error ? t.errors[error.code] : t.home.subtitle}
               </p>
             </div>
           )}
@@ -348,6 +355,33 @@ export function RecorderHomeScreen({
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={2} />
                 </button>
+              </div>
+            </div>
+          )}
+
+          {!isActive && capabilities.supportsScreenCapture && (
+            <div className="mt-5 w-full text-start">
+              <p className="mb-2 text-[11px] text-[#98A0AD]">{t.presets.label}</p>
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(RECORDING_PRESETS) as PresetId[]).map((id) => {
+                  const active = activePreset(settings) === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={isBusy}
+                      aria-pressed={active}
+                      onClick={() => onSelectPreset(id)}
+                      className={`min-h-[44px] rounded-xl border px-2 text-xs font-medium transition-colors disabled:opacity-50 ${
+                        active
+                          ? 'border-[#E5A93C] bg-[#E5A93C]/12 text-[#F4F5F7]'
+                          : 'border-white/10 bg-[#151821] text-[#98A0AD] hover:text-[#F4F5F7]'
+                      }`}
+                    >
+                      {t.presets[id]}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

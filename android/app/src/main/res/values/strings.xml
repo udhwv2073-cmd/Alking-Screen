@@ -19,4 +19,11 @@
     <string name="panel_saving">Saving…</string>
     <string name="panel_notification">Tap the floating icon to record</string>
     <string name="panel_hide">Hide until the app opens</string>
+    <string name="recording_to_gallery">Saving to the gallery…</string>
+    <string name="edit_running">Processing the video…</string>
+    <string name="edit_captions">Recognising speech…</string>
+    <string name="edit_done">Your video is ready</string>
+    <string name="edit_failed">The video could not be processed</string>
+    <string name="edit_cancel">Cancel</string>
+    <string name="edit_busy">Finish or cancel the video processing first.</string>
 </resources>

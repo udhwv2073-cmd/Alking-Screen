@@ -21,6 +21,7 @@ import {
   updateLocalRecording,
 } from './recordingsStore';
 import {
+  classifyInterruption,
   computeElapsedDurationMs,
   initialRecorderSnapshot,
   mapRecorderError,
@@ -34,11 +35,14 @@ import type {
   Caption,
   CaptionApi,
   CaptionLanguage,
+  EditProgress,
   EditRequest,
+  RecorderErrorCode,
   RecorderLifecycleEvent,
   RecordingMetadata,
   ScreenRecorderCapabilities,
   ScreenRecorderSettings,
+  VoiceoverApi,
 } from './types';
 import {
   isValidRecordingMetadata,
@@ -64,12 +68,14 @@ function nowTimeLabel(): string {
 function makeEvent(
   type: RecorderLifecycleEvent['type'],
   message: string,
+  code?: RecorderErrorCode,
 ): RecorderLifecycleEvent {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: nowTimeLabel(),
     type,
     message,
+    code,
   };
 }
 
@@ -143,7 +149,10 @@ export function useScreenRecorder() {
   const [trash, setTrash] = useState<RecordingMetadata[]>([]);
   const [captionProgress, setCaptionProgress] = useState<CaptionApi['progress']>(null);
   const [isLoadingRecordings, setIsLoadingRecordings] = useState(true);
-  const [recordingsError, setRecordingsError] = useState<string | null>(null);
+  const [recordingsError, setRecordingsError] = useState<RecorderErrorCode | null>(null);
+  /** Recordings repaired after a crash that the user has not been told about yet. */
+  const [recoveredCount, setRecoveredCount] = useState(0);
+  const [editProgress, setEditProgress] = useState<EditProgress | null>(null);
   const [recentlyCompletedRecording, setRecentlyCompletedRecording] =
     useState<RecordingMetadata | null>(null);
   const completedTimerRef = useRef<number | null>(null);
@@ -175,10 +184,19 @@ export function useScreenRecorder() {
   }, []);
 
   const appendEvent = useCallback(
-    (type: RecorderLifecycleEvent['type'], message: string) => {
-      setEvents((prev) => [makeEvent(type, message), ...prev].slice(0, MAX_EVENTS));
+    (type: RecorderLifecycleEvent['type'], message: string, code?: RecorderErrorCode) => {
+      setEvents((prev) => [makeEvent(type, message, code), ...prev].slice(0, MAX_EVENTS));
     },
     [],
+  );
+
+  const appendError = useCallback(
+    (err: unknown, type: RecorderLifecycleEvent['type'] = 'error') => {
+      const mapped = mapRecorderError(err);
+      appendEvent(type, mapped.message, mapped.code);
+      return mapped.code;
+    },
+    [appendEvent],
   );
 
   const dispatch = useCallback((event: RecorderTransitionEvent) => {
@@ -273,9 +291,9 @@ export function useScreenRecorder() {
           .filter((item): item is RecordingMetadata => item !== null),
       );
     } catch (err) {
-      appendEvent('storage', mapRecorderError(err).message);
+      appendError(err, 'storage');
     }
-  }, [appendEvent]);
+  }, [appendError]);
 
   const refreshRecordings = useCallback(async () => {
     void refreshTrash();
@@ -291,11 +309,12 @@ export function useScreenRecorder() {
               .filter((item): item is RecordingMetadata => item !== null)
           : [];
         setRecordings(normalized);
+        if (res.recoveredCount) setRecoveredCount(res.recoveredCount);
         return;
       } catch (err) {
         const mapped = mapRecorderError(err);
-        setRecordingsError(mapped.message);
-        appendEvent('storage', mapped.message);
+        setRecordingsError(mapped.code);
+        appendEvent('storage', mapped.message, mapped.code);
         return;
       } finally {
         setIsLoadingRecordings(false);
@@ -307,8 +326,8 @@ export function useScreenRecorder() {
       setRecordings(items.filter(isValidRecordingMetadata));
     } catch (err) {
       const mapped = mapRecorderError(err);
-      setRecordingsError(mapped.message);
-      appendEvent('storage', mapped.message);
+      setRecordingsError(mapped.code);
+      appendEvent('storage', mapped.message, mapped.code);
     } finally {
       setIsLoadingRecordings(false);
     }
@@ -333,12 +352,15 @@ export function useScreenRecorder() {
             nativeBridge,
             nativeSupportsPauseResume: nativeCaps.supportsPauseResume,
             nativeSupportsInternalAudio: Boolean(nativeCaps.supportsInternalAudio),
+            nativeSupportsNoiseReduction: nativeCaps.supportsNoiseReduction,
             storageEstimate: {
               freeBytes: nativeCaps.availableStorageBytes,
               totalBytes: null,
             },
           }),
         );
+        // An edit started before the screen was closed goes on without it.
+        setEditProgress(nativeCaps.edit ?? null);
         // Re-sync live recording state after Activity recreation or app foregrounding.
         if (nativeCaps.activeState) {
           syncNativeState(
@@ -438,10 +460,8 @@ export function useScreenRecorder() {
           appendEvent('interruption', payload.reason);
           // The service failed before capture began, so no later event leaves this state.
           if (snapshotRef.current.state === 'requesting_consent') {
-            dispatch({
-              type: 'FAIL',
-              error: mapRecorderError({ code: 'interrupted', message: payload.reason }),
-            });
+            const code = classifyInterruption(payload.reason);
+            dispatch({ type: 'FAIL', error: mapRecorderError({ code, message: payload.reason }) });
           }
         }),
       );
@@ -454,6 +474,14 @@ export function useScreenRecorder() {
       void addSafe(
         plugin.addListener?.('captionProgress', (payload) => {
           if (!disposed) setCaptionProgress(payload);
+        }),
+      );
+      void addSafe(
+        plugin.addListener?.('editProgress', ({ state, percent, kind }) => {
+          if (disposed) return;
+          setEditProgress(state === 'running' ? { percent, kind } : null);
+          // Covers an edit whose request was lost when the screen was closed.
+          if (state === 'done' && kind === 'video') void refreshRecordings();
         }),
       );
       void addSafe(
@@ -566,10 +594,12 @@ export function useScreenRecorder() {
       } catch (err) {
         const mapped = mapRecorderError(err);
         if (mapped.code === 'stop_in_progress') {
-          appendEvent('state', mapped.message);
+          appendEvent('state', mapped.message, mapped.code);
         } else {
           dispatch({ type: 'FAIL', error: mapped });
-          appendEvent('error', mapped.message);
+          appendEvent('error', mapped.message, mapped.code);
+          // Listing the library repairs a recording that could not be finished.
+          void refreshRecordings();
         }
       } finally {
         stopInFlightRef.current = false;
@@ -649,7 +679,7 @@ export function useScreenRecorder() {
       }
       const mapped = mapRecorderError(err);
       dispatch({ type: 'FAIL', error: mapped });
-      appendEvent('error', `${mapped.code}: ${mapped.message}`);
+      appendEvent('error', mapped.message, mapped.code);
     } finally {
       stopInFlightRef.current = false;
     }
@@ -731,7 +761,7 @@ export function useScreenRecorder() {
       } catch (err) {
         const mapped = mapRecorderError(err);
         dispatch({ type: 'FAIL', error: mapped });
-        appendEvent('error', mapped.message);
+        appendEvent('error', mapped.message, mapped.code);
       } finally {
         startInFlightRef.current = false;
       }
@@ -802,7 +832,7 @@ export function useScreenRecorder() {
       if (snapshotRef.current.state === 'idle') return;
       const mapped = mapRecorderError(err);
       dispatch({ type: 'FAIL', error: mapped });
-      appendEvent('error', `${mapped.code}: ${mapped.message}`);
+      appendEvent('error', mapped.message, mapped.code);
     } finally {
       startInFlightRef.current = false;
     }
@@ -877,7 +907,7 @@ export function useScreenRecorder() {
     if (bridge.detected && bridge.plugin) {
       void bridge.plugin.pauseRecording().catch((err) => {
         const mapped = mapRecorderError(err);
-        appendEvent('error', mapped.message);
+        appendEvent('error', mapped.message, mapped.code);
       });
       return;
     }
@@ -893,7 +923,7 @@ export function useScreenRecorder() {
     if (bridge.detected && bridge.plugin) {
       void bridge.plugin.resumeRecording().catch((err) => {
         const mapped = mapRecorderError(err);
-        appendEvent('error', mapped.message);
+        appendEvent('error', mapped.message, mapped.code);
       });
       return;
     }
@@ -943,7 +973,7 @@ export function useScreenRecorder() {
           const res = await bridge.plugin.shareRecording({ id: meta.id });
           return res.shared ? 'shared' : 'failed';
         } catch (err) {
-          appendEvent('error', mapRecorderError(err).message);
+          appendError(err, 'error');
           return 'failed';
         }
       }
@@ -975,6 +1005,39 @@ export function useScreenRecorder() {
     [appendEvent, downloadRecording],
   );
 
+  const shareRecordings = useCallback(
+    async (items: RecordingMetadata[]): Promise<'shared' | 'downloaded' | 'failed'> => {
+      if (items.length === 1) return shareRecording(items[0]);
+      const plugin = detectNativeRecorderBridge().plugin;
+      try {
+        if (plugin) {
+          const res = await plugin.shareRecordings?.({ ids: items.map((item) => item.id) });
+          return res?.shared ? 'shared' : 'failed';
+        }
+        const files: File[] = [];
+        for (const item of items) {
+          const blob = await getLocalRecordingBlob(item.id);
+          const extension = getFileExtensionForMime(item.mimeType);
+          if (blob) {
+            files.push(
+              new File([blob], `alking-screen-${item.createdAt}.${extension}`, { type: item.mimeType }),
+            );
+          }
+        }
+        if (navigator.canShare?.({ files })) {
+          await navigator.share({ files });
+          return 'shared';
+        }
+        for (const item of items) await downloadRecording(item);
+        return 'downloaded';
+      } catch (err) {
+        appendError(err);
+        return 'failed';
+      }
+    },
+    [appendError, downloadRecording, shareRecording],
+  );
+
   /** Runs one library change, refreshes the list, and reports failure to the session log. */
   const mutateLibrary = useCallback(
     async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -984,7 +1047,7 @@ export function useScreenRecorder() {
         await refreshStorageAndCapabilities();
         return true;
       } catch (err) {
-        appendEvent('error', mapRecorderError(err).message);
+        appendError(err, 'error');
         return false;
       }
     },
@@ -1044,14 +1107,58 @@ export function useScreenRecorder() {
     [updateSettings],
   );
 
+  /** Null on success, otherwise the reason. */
   const editRecordings = useCallback(
-    (request: EditRequest) =>
-      mutateLibrary(async () => {
+    async (request: EditRequest): Promise<RecorderErrorCode | null> => {
+      try {
         const plugin = detectNativeRecorderBridge().plugin;
         if (!plugin?.editRecording) throw new Error('Editing is unavailable.');
         await plugin.editRecording(request);
-      }),
-    [mutateLibrary],
+        await refreshRecordings();
+        await refreshStorageAndCapabilities();
+        return null;
+      } catch (err) {
+        return appendError(err);
+      }
+    },
+    [appendError, refreshRecordings, refreshStorageAndCapabilities],
+  );
+
+  const cancelEdit = useCallback(() => {
+    void detectNativeRecorderBridge().plugin?.cancelEdit?.();
+  }, []);
+
+  const voiceoverApi = useMemo<VoiceoverApi>(() => {
+    const plugin = () => detectNativeRecorderBridge().plugin;
+    return {
+      start: async () => {
+        const permission = await plugin()?.requestMicrophonePermission();
+        if (!permission?.granted) throw { code: 'mic_permission_denied' };
+        await plugin()!.startVoiceover!();
+      },
+      stop: async () => (await plugin()?.stopVoiceover?.({}))?.recorded ?? false,
+      discard: () => void plugin()?.stopVoiceover?.({ discard: true }),
+    };
+  }, []);
+
+  const deleteRecordings = useCallback(
+    async (ids: string[]): Promise<boolean> => {
+      const plugin = detectNativeRecorderBridge().plugin;
+      let complete = true;
+      for (const id of ids) {
+        try {
+          if (!plugin) await updateLocalRecording(id, { deletedAt: Date.now() });
+          else if (!(await plugin.deleteRecording({ id })).deleted) throw { code: 'delete_failed' };
+        } catch (err) {
+          complete = false;
+          appendError(err);
+        }
+      }
+      await refreshRecordings();
+      await refreshStorageAndCapabilities();
+      return complete;
+    },
+    [appendError, refreshRecordings, refreshStorageAndCapabilities],
   );
 
   const captionActions = useMemo(() => {
@@ -1126,7 +1233,7 @@ export function useScreenRecorder() {
   const deleteRecording = useCallback(
     async (id: string): Promise<boolean> => {
       if (!id || typeof id !== 'string') {
-        appendEvent('error', 'Invalid recording identifier.');
+        appendEvent('error', 'Invalid recording identifier.', 'invalid_recording_id');
         return false;
       }
 
@@ -1135,7 +1242,7 @@ export function useScreenRecorder() {
         try {
           const res = await bridge.plugin.deleteRecording({ id });
           if (!res?.deleted) {
-            appendEvent('error', 'Unable to delete recording file on device.');
+            appendEvent('error', 'Unable to delete recording file on device.', 'delete_failed');
             return false;
           }
           await refreshRecordings();
@@ -1144,7 +1251,7 @@ export function useScreenRecorder() {
           return true;
         } catch (err) {
           const mapped = mapRecorderError(err);
-          appendEvent('error', mapped.message);
+          appendEvent('error', mapped.message, mapped.code);
           return false;
         }
       }
@@ -1157,7 +1264,7 @@ export function useScreenRecorder() {
         return true;
       } catch (err) {
         const mapped = mapRecorderError(err);
-        appendEvent('error', mapped.message);
+        appendEvent('error', mapped.message, mapped.code);
         return false;
       }
     },
@@ -1177,6 +1284,8 @@ export function useScreenRecorder() {
     trash,
     isLoadingRecordings,
     recordingsError,
+    recoveredCount,
+    editProgress,
     recentlyCompletedRecording,
     activeAudioStatus,
     events,
@@ -1189,12 +1298,16 @@ export function useScreenRecorder() {
     loadRecordingObjectUrl,
     downloadRecording,
     shareRecording,
+    shareRecordings,
     deleteRecording,
+    deleteRecordings,
     renameRecording,
     restoreRecording,
     purgeRecording,
     setOverlay,
     editRecordings,
+    cancelEdit,
+    voiceoverApi,
     captionApi,
     exportGif,
     authenticate,

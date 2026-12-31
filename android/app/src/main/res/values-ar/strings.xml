@@ -15,4 +15,11 @@
     <string name="panel_saving">جاري الحفظ…</string>
     <string name="panel_notification">اضغط على الأيقونة العائمة للتسجيل</string>
     <string name="panel_hide">إخفاء حتى فتح التطبيق</string>
+    <string name="recording_to_gallery">جاري الحفظ في المعرض…</string>
+    <string name="edit_running">جاري معالجة الفيديو…</string>
+    <string name="edit_captions">جاري التعرف على الكلام…</string>
+    <string name="edit_done">الفيديو جاهز</string>
+    <string name="edit_failed">تعذرت معالجة الفيديو</string>
+    <string name="edit_cancel">إلغاء</string>
+    <string name="edit_busy">أنهِ معالجة الفيديو أو ألغها أولًا.</string>
 </resources>

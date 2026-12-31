@@ -1,5 +1,5 @@
 import { Check, Info, Minus } from 'lucide-react';
-import { computeTotalRecordingsBytes, formatBytes } from '../recorder/config';
+import { computeTotalRecordingsBytes, formatBytes, MAX_VOLUME } from '../recorder/config';
 import type {
   CountdownSeconds,
   MaxDurationMinutes,
@@ -9,12 +9,15 @@ import type {
   RecordingResolution,
   ScreenRecorderCapabilities,
   ScreenRecorderSettings,
+  VideoOrientation,
   VideoQualityPreset,
 } from '../recorder/types';
-import type { TranslationDictionary } from '../i18n/translations';
+import { describeEvent } from '../i18n/messages';
+import type { Locale, TranslationDictionary } from '../i18n/translations';
 
 interface SettingsScreenProps {
   t: TranslationDictionary;
+  locale: Locale;
   settings: ScreenRecorderSettings;
   capabilities: ScreenRecorderCapabilities;
   recordings: RecordingMetadata[];
@@ -25,16 +28,19 @@ interface SettingsScreenProps {
   appVersion: string | null;
   /** Undefined where the app cannot update itself. */
   onCheckForUpdate?: () => void;
+  onShowWelcome: () => void;
 }
 
 const RESOLUTIONS: readonly RecordingResolution[] = ['720p', '1080p', '1440p', 'auto'];
 const FPS_OPTIONS: readonly RecordingFps[] = [24, 30, 60];
 const QUALITY_OPTIONS: readonly VideoQualityPreset[] = ['standard', 'high', 'ultra'];
 const COUNTDOWN_OPTIONS: readonly CountdownSeconds[] = [0, 3, 5, 10];
+const ORIENTATIONS: readonly VideoOrientation[] = ['auto', 'portrait', 'landscape'];
 const MAX_DURATION_OPTIONS: readonly MaxDurationMinutes[] = [0, 5, 15, 30, 60];
 
 export function SettingsScreen({
   t,
+  locale,
   settings,
   capabilities,
   recordings,
@@ -44,6 +50,7 @@ export function SettingsScreen({
   onToggleLibraryLock,
   appVersion,
   onCheckForUpdate,
+  onShowWelcome,
 }: SettingsScreenProps) {
   const qualityLabel = (q: VideoQualityPreset) => {
     if (q === 'standard') return t.settings.qualityStandard;
@@ -60,6 +67,15 @@ export function SettingsScreen({
 
   const isAndroidNative =
     capabilities.nativeBridgeDetected && capabilities.platform === 'android';
+  const orientationLabel: Record<VideoOrientation, string> = {
+    auto: t.settings.orientationAuto,
+    portrait: t.recordings.portrait,
+    landscape: t.recordings.landscape,
+  };
+  // Android can only change levels with the encoder that also records device audio.
+  const supportsVolume = isAndroidNative
+    ? capabilities.supportsInternalAudio
+    : capabilities.supportsScreenCapture;
   const libraryBytes = computeTotalRecordingsBytes(recordings);
 
   return (
@@ -214,6 +230,35 @@ export function SettingsScreen({
             })}
           </div>
         </div>
+
+        {isAndroidNative && (
+          <div>
+            <p className="mb-2 text-sm font-medium text-[#F4F5F7]">{t.settings.orientation}</p>
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-[#06070B] p-1">
+              {ORIENTATIONS.map((orientation) => {
+                const active = settings.orientation === orientation;
+                return (
+                  <button
+                    key={orientation}
+                    type="button"
+                    onClick={() => onUpdateSettings({ orientation })}
+                    aria-pressed={active}
+                    className={`min-h-[42px] rounded-lg px-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#F4F5F7] text-[#06070B] font-semibold'
+                        : 'text-[#98A0AD] hover:text-[#F4F5F7]'
+                    }`}
+                  >
+                    {orientationLabel[orientation]}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-[#98A0AD]">
+              {t.settings.orientationHint}
+            </p>
+          </div>
+        )}
       </section>
 
       {/* Audio & consent */}
@@ -231,6 +276,28 @@ export function SettingsScreen({
             onUpdateSettings({ includeMicrophone: !settings.includeMicrophone })
           }
         />
+        {settings.includeMicrophone && capabilities.supportsMicrophone && (
+          <>
+            {supportsVolume && (
+              <VolumeRow
+                label={t.settings.microphoneVolume}
+                value={settings.microphoneVolume}
+                onChange={(microphoneVolume) => onUpdateSettings({ microphoneVolume })}
+              />
+            )}
+            <ToggleRow
+              label={t.settings.noiseReduction}
+              description={
+                capabilities.supportsNoiseReduction
+                  ? t.settings.noiseReductionDesc
+                  : t.settings.noiseReductionUnavailable
+              }
+              checked={capabilities.supportsNoiseReduction && settings.noiseReduction}
+              disabled={!capabilities.supportsNoiseReduction}
+              onToggle={() => onUpdateSettings({ noiseReduction: !settings.noiseReduction })}
+            />
+          </>
+        )}
 
         <div className="border-t border-white/8 pt-4">
           <ToggleRow
@@ -252,6 +319,13 @@ export function SettingsScreen({
               })
             }
           />
+          {capabilities.supportsInternalAudio && settings.includeInternalAudio && (
+            <VolumeRow
+              label={t.settings.deviceVolume}
+              value={settings.deviceVolume}
+              onChange={(deviceVolume) => onUpdateSettings({ deviceVolume })}
+            />
+          )}
         </div>
       </section>
 
@@ -416,7 +490,7 @@ export function SettingsScreen({
                   {event.timestamp}
                 </span>
                 <span className="leading-relaxed text-[#F4F5F7]/90">
-                  {event.message}
+                  {describeEvent(event, t, locale)}
                 </span>
               </li>
             ))}
@@ -458,12 +532,50 @@ export function SettingsScreen({
             {t.update.check}
           </button>
         )}
+        <button
+          type="button"
+          onClick={onShowWelcome}
+          className="min-h-[44px] w-full rounded-xl px-4 text-sm font-medium text-[#98A0AD] hover:text-[#F4F5F7]"
+        >
+          {t.settings.showWelcome}
+        </button>
         <p className="flex items-start gap-2.5 border-t border-white/8 pt-3.5 text-xs leading-relaxed text-[#98A0AD]">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E5A93C]" strokeWidth={1.85} />
           <span>{t.settings.privacyNote}</span>
         </p>
       </section>
     </main>
+  );
+}
+
+function VolumeRow({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="mt-3 block text-xs text-[#98A0AD]">
+      <span className="flex justify-between">
+        <span>{label}</span>
+        <span dir="ltr" className="font-mono tabular-nums text-[#F4F5F7]">
+          {value}%
+        </span>
+      </span>
+      <input
+        type="range"
+        dir="ltr"
+        min={0}
+        max={MAX_VOLUME}
+        step={10}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="mt-1 h-10 w-full accent-[#E5A93C]"
+      />
+    </label>
   );
 }
 

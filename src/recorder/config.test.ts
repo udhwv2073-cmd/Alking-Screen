@@ -1,3 +1,4 @@
+import { activePreset, cropRegion, RECORDING_PRESETS } from './config';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -216,4 +217,28 @@ test('hidden regions map drags onto the visible frame, in any direction', () => 
     height: 0.5,
   });
   assert.equal(regionFromPoints({ x: 0.5, y: 0.5 }, { x: 0.505, y: 0.9 }), null);
+});
+
+test('a preset is recognised until one of its settings changes', () => {
+  const chosen = { ...DEFAULT_RECORDER_SETTINGS, ...RECORDING_PRESETS.game };
+  assert.equal(activePreset(chosen), 'game');
+  // Settings a preset does not mention are kept and do not matter.
+  assert.equal(activePreset({ ...chosen, countdownSeconds: 10, lockLibrary: true }), 'game');
+  assert.equal(activePreset({ ...chosen, fps: 30 }), null);
+});
+
+test('cropRegion keeps the shape, fills the frame and never leaves it', () => {
+  for (const [width, height, aspect] of [
+    [1920, 1080, 9 / 16],
+    [1080, 2400, 1],
+    [1080, 2400, 16 / 9],
+  ]) {
+    for (const center of [{ x: 0.5, y: 0.5 }, { x: 0, y: 0 }, { x: 5, y: -5 }]) {
+      const region = cropRegion(width, height, aspect, center);
+      assert.ok(Math.abs((region.width * width) / (region.height * height) - aspect) < 1e-9);
+      assert.ok(region.width === 1 || region.height === 1);
+      assert.ok(region.left >= 0 && region.top >= 0);
+      assert.ok(region.left + region.width <= 1 + 1e-9 && region.top + region.height <= 1 + 1e-9);
+    }
+  }
 });

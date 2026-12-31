@@ -124,7 +124,7 @@ export class WebScreenRecorderEngine {
         const micStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: true,
-            noiseSuppression: true,
+            noiseSuppression: settings.noiseReduction,
           },
           video: false,
         });
@@ -143,7 +143,11 @@ export class WebScreenRecorderEngine {
     // Combine video + system audio + mic audio cleanly, falling back safely if
     // AudioContext mixing is unavailable so video capture is preserved.
     const outputTracks: MediaStreamTrack[] = [videoTrack];
-    if (systemAudioTracks.length > 0 && micAudioTracks.length > 0) {
+    const volumes = [
+      { tracks: systemAudioTracks, percent: settings.deviceVolume },
+      { tracks: micAudioTracks, percent: settings.microphoneVolume },
+    ].filter((source) => source.tracks.length > 0);
+    if (volumes.length === 2 || volumes.some((source) => source.percent !== 100)) {
       try {
         const AudioCtx =
           window.AudioContext ||
@@ -152,20 +156,26 @@ export class WebScreenRecorderEngine {
         const ctx = new AudioCtx();
         this.audioContext = ctx;
         const destination = ctx.createMediaStreamDestination();
-        const sysSource = ctx.createMediaStreamSource(
-          new MediaStream(systemAudioTracks),
-        );
-        const micSource = ctx.createMediaStreamSource(new MediaStream(micAudioTracks));
-        sysSource.connect(destination);
-        micSource.connect(destination);
+        for (const { tracks, percent } of volumes) {
+          const source = ctx.createMediaStreamSource(new MediaStream(tracks));
+          if (percent === 100) {
+            source.connect(destination);
+          } else {
+            const gain = ctx.createGain();
+            gain.gain.value = percent / 100;
+            source.connect(gain).connect(destination);
+          }
+        }
         outputTracks.push(...destination.stream.getAudioTracks());
       } catch {
-        // Fallback: preserve video and system audio if Web Audio mixing fails.
-        this.micStream?.getTracks().forEach((track) => track.stop());
-        this.micStream = null;
-        this.hasMicAudio = false;
-        outputTracks.push(...systemAudioTracks);
-        callbacks.onMicWarning('Audio mixing unavailable; continuing without microphone.');
+        // Fallback: keep one source at its original level if Web Audio fails; device audio wins.
+        if (volumes.length === 2) {
+          this.micStream?.getTracks().forEach((track) => track.stop());
+          this.micStream = null;
+          this.hasMicAudio = false;
+          callbacks.onMicWarning('Audio mixing unavailable; continuing without microphone.');
+        }
+        outputTracks.push(...volumes[0].tracks);
       }
     } else if (systemAudioTracks.length > 0) {
       outputTracks.push(...systemAudioTracks);

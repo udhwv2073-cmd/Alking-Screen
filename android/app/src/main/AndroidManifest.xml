@@ -40,6 +40,15 @@
         </service>
 
         <service
+            android:name="com.alking.cameraai.recorder.EditForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Processes a video the user chose to edit, with progress and a cancel button" />
+        </service>
+
+        <service
             android:name="com.alking.cameraai.recorder.RecordTileService"
             android:exported="true"
             android:icon="@drawable/ic_tile_record"
@@ -79,6 +88,8 @@
     <!-- Only used when the user turns on floating controls. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Keeps the processor on while a video is processed with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-app updates from GitHub releases. Remove for a Google Play build, which must not update itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Only used when the user turns on the camera bubble. -->

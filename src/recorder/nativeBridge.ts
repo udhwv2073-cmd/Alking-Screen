@@ -2,6 +2,7 @@ import type {
   AudioSourceKind,
   Caption,
   CaptionLanguage,
+  EditProgress,
   EditRequest,
   RecorderEngineKind,
   ScreenRecorderSettings,
@@ -49,6 +50,9 @@ export interface AlkingScreenRecorderNativePlugin {
     supportsInternalAudio: boolean;
     availableStorageBytes: number | null;
     appVersion?: string;
+    supportsNoiseReduction?: boolean;
+    /** Present while a video is processed in the background. */
+    edit?: EditProgress;
     activeState?: ScreenRecorderState;
     elapsedMs?: number;
     recordedBytes?: number;
@@ -60,7 +64,8 @@ export interface AlkingScreenRecorderNativePlugin {
   pauseRecording(): Promise<{ paused: boolean }>;
   resumeRecording(): Promise<{ resumed: boolean }>;
   stopRecording(): Promise<{ file: NativeRecordingFile | null }>;
-  listRecordings(): Promise<{ files: NativeRecordingFile[] }>;
+  /** `recoveredCount` counts recordings that were cut off by a crash and have just been repaired. */
+  listRecordings(): Promise<{ files: NativeRecordingFile[]; recoveredCount?: number }>;
   deleteRecording(options: { id: string }): Promise<{ deleted: boolean }>;
   shareRecording(options: { id: string }): Promise<{ shared: boolean }>;
   // Android only; the iOS reference plugin does not implement these.
@@ -75,7 +80,17 @@ export interface AlkingScreenRecorderNativePlugin {
   listTrash?(): Promise<{ files: NativeRecordingFile[] }>;
   restoreRecording?(options: { id: string }): Promise<{ restored: boolean }>;
   purgeRecording?(options: { id: string }): Promise<{ purged: boolean }>;
-  editRecording?(options: EditRequest): Promise<{ file: NativeRecordingFile }>;
+  shareRecordings?(options: { ids: string[] }): Promise<{ shared: boolean }>;
+  editRecording?(options: EditRequest): Promise<{ file?: NativeRecordingFile }>;
+  cancelEdit?(): Promise<void>;
+  addListener?(
+    eventName: 'editProgress',
+    listener: (
+      payload: EditProgress & { state: 'running' | 'done' | 'failed' | 'cancelled' },
+    ) => void,
+  ): Promise<PluginListenerHandle>;
+  startVoiceover?(): Promise<void>;
+  stopVoiceover?(options: { discard?: boolean }): Promise<{ recorded: boolean }>;
   getCaptions?(options: { id: string }): Promise<{
     captions: Caption[];
     modelReady: boolean;
