@@ -8,8 +8,8 @@ import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.media.MediaRecorder
+import android.media.audiofx.NoiseSuppressor
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Bundle
@@ -22,15 +22,29 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 
+/** What to record besides the screen. Gains are factors: 1 keeps the original level. */
+internal class CaptureAudio(
+    val device: Boolean,
+    val microphone: Boolean,
+    val deviceGain: Float,
+    val microphoneGain: Float,
+    val reduceNoise: Boolean
+)
+
 /**
- * Screen encoder used when device audio is requested. MediaRecorder cannot read
- * AudioPlaybackCapture, so this runs H.264 + AAC codecs into one MediaMuxer and
- * optionally mixes the microphone into the captured playback.
+ * Screen encoder: H.264 plus optional AAC with device audio, the microphone, or both mixed.
+ * Unlike MediaRecorder it can read AudioPlaybackCapture, and it writes through
+ * CrashSafeMp4Writer, so a recording survives the app being killed.
  *
  * Every timestamp uses System.nanoTime(), the clock VirtualDisplay stamps its frames with.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
-internal class InternalAudioRecorder(private val onError: () -> Unit) {
+internal class ScreenCaptureEncoder(
+    private val file: File,
+    private val journal: File,
+    private val sources: CaptureAudio,
+    private val onError: () -> Unit
+) {
 
     private companion object {
         const val SAMPLE_RATE = 44_100
@@ -49,9 +63,9 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
 
     private var video: MediaCodec? = null
     private var audio: MediaCodec? = null
-    private var muxer: MediaMuxer? = null
     private var playback: AudioRecord? = null
     private var mic: AudioRecord? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
     private var videoThread: Thread? = null
     private var audioThread: Thread? = null
 
@@ -68,27 +82,18 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
     private var offsetBeforeResumeUs = 0L
     private var offsetUs = 0L
 
-    private val muxerLock = Any()
-    private var muxerStarted = false
-    private var videoTrack = -1
-    private var audioTrack = -1
+    private val writerLock = Any()
+    private var writer: CrashSafeMp4Writer? = null
+    private var sample = ByteArray(256 * 1024)
     private var baseUs = -1L
     private var lastVideoUs = -1L
     private var lastAudioUs = -1L
 
     private fun nowUs() = System.nanoTime() / 1000L
 
-    /** Throws if this device cannot provide the encoders or playback capture. */
-    @SuppressLint("MissingPermission") // The service checks RECORD_AUDIO before choosing this recorder.
-    fun prepare(
-        file: File,
-        width: Int,
-        height: Int,
-        fps: Int,
-        bitrate: Int,
-        projection: MediaProjection,
-        withMicrophone: Boolean
-    ) {
+    /** Throws if this device cannot provide the encoders or the requested sound. */
+    @SuppressLint("MissingPermission") // The service checks RECORD_AUDIO before asking for sound.
+    fun prepare(width: Int, height: Int, fps: Int, bitrate: Int, projection: MediaProjection) {
         val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
@@ -102,23 +107,24 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
             it.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             surface = it.createInputSurface()
         }
+        if (!sources.device && !sources.microphone) return
         audio = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
             it.configure(audioFormat(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
-
-        val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .build()
-        playback = AudioRecord.Builder()
-            .setAudioPlaybackCaptureConfig(captureConfig)
-            .setAudioFormat(pcmFormat(AudioFormat.CHANNEL_IN_STEREO))
-            .setBufferSizeInBytes(bufferBytes(AudioFormat.CHANNEL_IN_STEREO))
-            .build()
-        check(playback?.state == AudioRecord.STATE_INITIALIZED)
-
-        if (withMicrophone) {
+        if (sources.device) {
+            val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            playback = AudioRecord.Builder()
+                .setAudioPlaybackCaptureConfig(captureConfig)
+                .setAudioFormat(pcmFormat(AudioFormat.CHANNEL_IN_STEREO))
+                .setBufferSizeInBytes(bufferBytes(AudioFormat.CHANNEL_IN_STEREO))
+                .build()
+            check(playback?.state == AudioRecord.STATE_INITIALIZED)
+        }
+        if (sources.microphone) {
             mic = try {
                 AudioRecord.Builder()
                     .setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -128,15 +134,18 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
             } catch (_: Exception) {
                 null
             }
+            if (sources.reduceNoise && NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = mic?.let { NoiseSuppressor.create(it.audioSessionId) }?.apply { enabled = true }
+            }
         }
-        muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     }
 
     fun start() {
         video!!.start()
-        audio!!.start()
-        playback!!.startRecording()
-        check(playback!!.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        playback?.let {
+            it.startRecording()
+            check(it.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        }
         mic?.let { source ->
             try {
                 source.startRecording()
@@ -147,9 +156,18 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
                 mic = null
             }
         }
+        // Device audio alone is still useful; a silent file when only the microphone was wanted is not.
+        check(audio == null || playback != null || mic != null) { "No sound source could be opened" }
+        audio?.start()
         running = true
         videoThread = startWorker("AlkingVideoEncoder") { drainVideo() }
-        audioThread = startWorker("AlkingAudioEncoder") { encodeAudio() }
+        if (audio != null) audioThread = startWorker("AlkingAudioEncoder") { encodeAudio() }
+    }
+
+    /** Protects what was captured so far against a power loss. Call off the encoder threads. */
+    fun sync() {
+        val target = synchronized(writerLock) { writer }
+        target?.sync()
     }
 
     fun pause() {
@@ -194,10 +212,11 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
         }
         videoThread?.join(JOIN_MS + 500L)
         try {
-            synchronized(muxerLock) {
-                check(muxerStarted && baseUs >= 0L) { "no frames were captured" }
-                muxerStarted = false
-                muxer?.stop()
+            synchronized(writerLock) {
+                val target = writer
+                writer = null
+                check(target != null && baseUs >= 0L) { "no frames were captured" }
+                target.close()
             }
         } finally {
             release()
@@ -212,8 +231,8 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
             { mic?.release() },
             { audio?.release() },
             { video?.release() },
-            { if (::surface.isInitialized) surface.release() },
-            { muxer?.release() }
+            { noiseSuppressor?.release() },
+            { if (::surface.isInitialized) surface.release() }
         )
         for (close in closers) {
             try {
@@ -224,7 +243,6 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
         playback = null
         audio = null
         video = null
-        muxer = null
     }
 
     private fun startWorker(name: String, body: () -> Unit) = Thread({
@@ -264,7 +282,7 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
         while (SystemClock.elapsedRealtime() < drainDeadlineMs) {
             val index = codec.dequeueOutputBuffer(info, POLL_US)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                startMuxer(codec.outputFormat)
+                openWriter(codec.outputFormat)
             } else if (index >= 0) {
                 val buffer = codec.getOutputBuffer(index)
                 if (buffer != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
@@ -276,46 +294,86 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
         }
     }
 
-    private fun startMuxer(videoFormat: MediaFormat) = synchronized(muxerLock) {
-        val target = muxer ?: return@synchronized
-        videoTrack = target.addTrack(videoFormat)
-        // The AAC-LC 44.1 kHz stereo header is constant, so video never waits for the audio encoder.
-        audioTrack = target.addTrack(audioFormat().apply {
-            setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0x12, 0x10)))
-        })
-        target.start()
-        muxerStarted = true
+    private fun openWriter(format: MediaFormat) = synchronized(writerLock) {
+        // The encoder may announce its format again; the file keeps the first one.
+        if (writer != null) return@synchronized
+        writer = CrashSafeMp4Writer(
+            file,
+            journal,
+            Mp4Video(
+                format.getInteger(MediaFormat.KEY_WIDTH),
+                format.getInteger(MediaFormat.KEY_HEIGHT),
+                CrashSafeMp4Writer.withoutStartCode(format.requireBytes("csd-0")),
+                CrashSafeMp4Writer.withoutStartCode(format.requireBytes("csd-1")),
+                colorOf(format)
+            ),
+            // The AAC-LC 44.1 kHz stereo header is constant, so video never waits for the audio encoder.
+            if (audio == null) null else Mp4Audio(SAMPLE_RATE, 2, byteArrayOf(0x12, 0x10))
+        )
     }
 
-    private fun writeVideo(buffer: ByteBuffer, info: MediaCodec.BufferInfo) = synchronized(muxerLock) {
-        if (!muxerStarted) return@synchronized
+    private fun MediaFormat.requireBytes(key: String): ByteArray {
+        val buffer = checkNotNull(getByteBuffer(key)) { "Encoder sent no $key" }.duplicate()
+        return ByteArray(buffer.remaining()).also { buffer.get(it) }
+    }
+
+    /** Translates Android's colour description to the numbers MP4 uses; null when it is unknown. */
+    private fun colorOf(format: MediaFormat): IntArray? {
+        if (!format.containsKey(MediaFormat.KEY_COLOR_STANDARD)) return null
+        val (primaries, matrix) = when (format.getInteger(MediaFormat.KEY_COLOR_STANDARD)) {
+            MediaFormat.COLOR_STANDARD_BT709 -> Pair(1, 1)
+            MediaFormat.COLOR_STANDARD_BT601_PAL -> Pair(5, 6)
+            MediaFormat.COLOR_STANDARD_BT601_NTSC -> Pair(6, 6)
+            else -> return null
+        }
+        val fullRange = format.containsKey(MediaFormat.KEY_COLOR_RANGE) &&
+            format.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
+        return intArrayOf(primaries, 1, matrix, if (fullRange) 1 else 0)
+    }
+
+    /** Copies one encoded sample out of the codec. Call with [writerLock] held. */
+    private fun load(buffer: ByteBuffer, info: MediaCodec.BufferInfo): ByteArray {
+        if (sample.size < info.size) sample = ByteArray(info.size * 2)
+        buffer.position(info.offset)
+        buffer.get(sample, 0, info.size)
+        return sample
+    }
+
+    private fun writeVideo(buffer: ByteBuffer, info: MediaCodec.BufferInfo) = synchronized(writerLock) {
+        val target = writer ?: return@synchronized
         val timeUs = toOutputUs(info.presentationTimeUs)
         if (baseUs < 0L) baseUs = timeUs
         lastVideoUs = maxOf(timeUs - baseUs, lastVideoUs + 1L)
-        info.presentationTimeUs = lastVideoUs
-        muxer?.writeSampleData(videoTrack, buffer, info)
+        val keyFrame = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+        target.writeVideo(load(buffer, info), info.size, lastVideoUs, keyFrame)
     }
 
-    private fun writeAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) = synchronized(muxerLock) {
-        if (!muxerStarted || baseUs < 0L || info.presentationTimeUs < baseUs) return@synchronized
+    private fun writeAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo) = synchronized(writerLock) {
+        val target = writer ?: return@synchronized
+        if (baseUs < 0L || info.presentationTimeUs < baseUs) return@synchronized
         lastAudioUs = maxOf(info.presentationTimeUs - baseUs, lastAudioUs + 1L)
-        info.presentationTimeUs = lastAudioUs
-        muxer?.writeSampleData(audioTrack, buffer, info)
+        target.writeAudio(load(buffer, info), info.size, lastAudioUs)
     }
 
     private fun encodeAudio() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val codec = audio ?: return
-        val source = playback ?: return
+        val device = playback
         val microphone = mic
         val pcm = ShortArray(CHUNK_FRAMES * 2)
         val micPcm = ShortArray(CHUNK_FRAMES)
         val info = MediaCodec.BufferInfo()
         var nextUs = -1L
         while (running) {
-            if (!readFully(source, pcm)) return
+            if (device != null) {
+                if (!readFully(device, pcm)) return
+                applyGain(pcm, sources.deviceGain)
+            } else {
+                pcm.fill(0)
+            }
             if (microphone != null) {
                 if (!readFully(microphone, micPcm)) return
+                applyGain(micPcm, sources.microphoneGain)
                 mixMonoIntoStereo(pcm, micPcm)
             }
             if (!paused) {
@@ -354,6 +412,15 @@ internal class InternalAudioRecorder(private val onError: () -> Unit) {
             offset += read
         }
         return true
+    }
+}
+
+/** Louder or quieter, clamped to 16 bits so a boost never wraps around into noise. */
+internal fun applyGain(samples: ShortArray, gain: Float) {
+    if (gain == 1f) return
+    for (i in samples.indices) {
+        samples[i] = (samples[i] * gain).toInt()
+            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
     }
 }
 

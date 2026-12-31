@@ -69,6 +69,10 @@ const DEFAULT_SETTINGS: ScreenRecorderSettings = {
   floatingControls: false,
   cameraBubble: false,
   lockLibrary: false,
+        orientation: 'auto',
+        microphoneVolume: 100,
+        deviceVolume: 100,
+        noiseReduction: true,
 };
 
 function installMockBrowserAPIs(options: {

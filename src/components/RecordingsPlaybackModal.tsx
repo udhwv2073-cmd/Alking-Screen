@@ -1,9 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
-import { Captions, Check, Download, EyeOff, Images, Minimize2, Pencil, Scissors, Share2, Trash2, X } from 'lucide-react';
-import { formatBytes, formatDuration, formatRecordingDate } from '../recorder/config';
-import type { CaptionApi, EditRequest, HiddenRegion, RecordingMetadata } from '../recorder/types';
+import {
+  Captions,
+  Check,
+  Crop,
+  Download,
+  EyeOff,
+  Gauge,
+  Images,
+  Mic,
+  Minimize2,
+  Pencil,
+  Scissors,
+  Share2,
+  Trash2,
+  Type,
+  X,
+} from 'lucide-react';
+import { cropRegion, formatBytes, formatDuration, formatRecordingDate } from '../recorder/config';
+import type {
+  CaptionApi,
+  EditRequest,
+  FrameRegion,
+  Mark,
+  RecordingMetadata,
+  VoiceoverApi,
+} from '../recorder/types';
 import { CaptionsPanel } from './CaptionsPanel';
-import { EditActions, RegionPicker } from './EditPanels';
+import { ChoiceRow, EditActions, RegionPicker } from './EditPanels';
+import { MarksLayer, MarksPanel, NEW_MARK, type MarkDraft } from './MarksTool';
+import { VoiceoverPanel } from './VoiceoverPanel';
 import type { Locale, TranslationDictionary } from '../i18n/translations';
 
 interface RecordingsPlaybackModalProps {
@@ -22,7 +47,19 @@ interface RecordingsPlaybackModalProps {
   onEdit?: (request: EditRequest) => Promise<void>;
   onExportGif?: (id: string, startMs: number, endMs: number) => Promise<void>;
   captionApi?: CaptionApi;
+  voiceoverApi?: VoiceoverApi;
 }
+
+type Tool = 'hide' | 'compress' | 'captions' | 'speed' | 'voiceover' | 'marks' | 'crop';
+
+const SPEEDS = [0.5, 1.5, 2, 4];
+/** Width divided by height; 0 lets the user draw the area. */
+const CROP_SHAPES = [
+  { value: 9 / 16, label: '9:16' },
+  { value: 1, label: '1:1' },
+  { value: 16 / 9, label: '16:9' },
+];
+const CENTER = { x: 0.5, y: 0.5 };
 
 const COMPRESS_PRESETS = [
   { shortSide: 720, bitrate: 2_500_000 },
@@ -46,9 +83,14 @@ export function RecordingsPlaybackModal({
   onEdit,
   onExportGif,
   captionApi,
+  voiceoverApi,
 }: RecordingsPlaybackModalProps) {
-  const [tool, setTool] = useState<'hide' | 'compress' | 'captions' | null>(null);
-  const [region, setRegion] = useState<HiddenRegion | null>(null);
+  const [tool, setTool] = useState<Tool | null>(null);
+  const [region, setRegion] = useState<FrameRegion | null>(null);
+  const [cropShape, setCropShape] = useState(CROP_SHAPES[0].value);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [markDraft, setMarkDraft] = useState<MarkDraft>(NEW_MARK);
+  const [positionMs, setPositionMs] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [draftTitle, setDraftTitle] = useState<string | null>(null);
   const [trimRange, setTrimRange] = useState<{ startMs: number; endMs: number } | null>(null);
@@ -64,6 +106,7 @@ export function RecordingsPlaybackModal({
     setTrimRange(null);
     setTool(null);
     setRegion(null);
+    setMarks([]);
     if (!recording) {
       setObjectUrl(null);
       return;
@@ -140,7 +183,55 @@ export function RecordingsPlaybackModal({
   const closeTool = () => {
     setTool(null);
     setRegion(null);
+    setMarks([]);
   };
+
+  const videoWidth = recording.width || 16;
+  const videoHeight = recording.height || 9;
+
+  /** These tools draw on the picture, so it gets more room and no player buttons on top. */
+  const drawsOnPicture = tool === 'hide' || tool === 'crop' || tool === 'marks';
+
+  const openTool = (next: Tool) => {
+    videoRef.current?.pause();
+    setPositionMs((videoRef.current?.currentTime ?? 0) * 1000);
+    if (next === 'crop') chooseShape(CROP_SHAPES[0].value);
+    setTool(next);
+  };
+
+  const chooseShape = (shape: number) => {
+    setCropShape(shape);
+    setRegion(shape ? cropRegion(videoWidth, videoHeight, shape, CENTER) : null);
+  };
+
+  const seek = (ms: number) => {
+    setPositionMs(ms);
+    if (videoRef.current) videoRef.current.currentTime = ms / 1000;
+  };
+
+  /** Starts an edit of this clip. App closes this window and shows the progress. */
+  const save = (suffix: string, change: Omit<EditRequest, 'ids' | 'title'>) =>
+    void onEdit?.({ ids: [recording.id], title: `${recording.title} (${suffix})`, ...change });
+
+  const removesEverything =
+    trimRange !== null &&
+    trimRange.startMs < MIN_TRIM_MS &&
+    recording.durationMs - trimRange.endMs < MIN_TRIM_MS;
+
+  const editTools: { tool: Tool; label: string; icon: typeof Crop; available: boolean }[] = [
+    { tool: 'compress', label: t.actions.compress, icon: Minimize2, available: true },
+    { tool: 'speed', label: t.actions.speed, icon: Gauge, available: true },
+    { tool: 'crop', label: t.actions.crop, icon: Crop, available: true },
+    { tool: 'hide', label: t.actions.hideArea, icon: EyeOff, available: true },
+    { tool: 'marks', label: t.actions.marks, icon: Type, available: true },
+    {
+      tool: 'captions',
+      label: t.captions.title,
+      icon: Captions,
+      available: Boolean(captionApi && recording.hasAudioTrack),
+    },
+    { tool: 'voiceover', label: t.actions.voiceover, icon: Mic, available: Boolean(voiceoverApi) },
+  ];
 
   const secondaryButton =
     'inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-white/10 bg-[#151821] px-4 text-xs font-medium text-[#F4F5F7] hover:bg-white/12 disabled:opacity-50';
@@ -214,13 +305,18 @@ export function RecordingsPlaybackModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
-          <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-white/10 bg-[#06070B]">
+          <div
+            className={`relative w-full overflow-hidden rounded-xl border border-white/10 bg-[#06070B] ${
+              drawsOnPicture && videoHeight > videoWidth ? 'h-[48dvh]' : 'aspect-video'
+            }`}
+          >
             {objectUrl ? (
               <video
                 ref={videoRef}
                 src={objectUrl}
-                controls
+                controls={!drawsOnPicture}
                 playsInline
+                onTimeUpdate={(event) => setPositionMs(event.currentTarget.currentTime * 1000)}
                 className="h-full w-full object-contain"
               />
             ) : loadAttempted ? (
@@ -232,37 +328,134 @@ export function RecordingsPlaybackModal({
                 {t.recordings.loadingPlayback}
               </div>
             )}
-            {tool === 'hide' && !isTrimming && (
+            {(tool === 'hide' || tool === 'crop') && (
               <RegionPicker
-                label={t.recordings.hideHint}
-                videoWidth={recording.width || 16}
-                videoHeight={recording.height || 9}
+                label={tool === 'hide' ? t.recordings.hideHint : t.tools.cropHint}
+                videoWidth={videoWidth}
+                videoHeight={videoHeight}
                 region={region}
+                keep={tool === 'crop'}
+                aspect={tool === 'crop' && cropShape ? cropShape : undefined}
                 onChange={setRegion}
+              />
+            )}
+            {tool === 'marks' && (
+              <MarksLayer
+                label={markDraft.kind === 'text' ? t.tools.markTextHint : t.tools.markArrowHint}
+                videoWidth={videoWidth}
+                videoHeight={videoHeight}
+                positionMs={positionMs}
+                durationMs={recording.durationMs}
+                draft={markDraft}
+                marks={marks}
+                onChange={setMarks}
               />
             )}
           </div>
 
-          {tool === 'hide' && onEdit && (
+          {onEdit && !trimRange && !tool && (
+            <section className="mt-4">
+              <h3 className="mb-2 text-xs font-medium text-[#98A0AD]">{t.recordings.editTitle}</h3>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {onTrim && recording.durationMs > MIN_TRIM_MS * 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setTrimRange({ startMs: 0, endMs: recording.durationMs })}
+                    className={secondaryButton}
+                  >
+                    <Scissors className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                    <span>{t.actions.trim}</span>
+                  </button>
+                )}
+                {editTools
+                  .filter((item) => item.available)
+                  .map((item) => (
+                    <button
+                      key={item.tool}
+                      type="button"
+                      onClick={() => openTool(item.tool)}
+                      className={secondaryButton}
+                    >
+                      <item.icon className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+              </div>
+            </section>
+          )}
+
+          {tool === 'hide' && (
             <EditActions
               t={t}
               hint={t.recordings.hideHint}
-              busy={isTrimming}
               onCancel={closeTool}
               actions={[
                 {
                   label: t.recordings.hideSave,
                   disabled: !region,
-                  run: () =>
-                    void runEdit(() =>
-                      onEdit({
-                        ids: [recording.id],
-                        title: `${recording.title} (${t.actions.hideArea})`,
-                        region: region ?? undefined,
-                      }),
-                    ),
+                  run: () => save(t.actions.hideArea, { region: region ?? undefined }),
                 },
               ]}
+            />
+          )}
+
+          {tool === 'crop' && (
+            <EditActions
+              t={t}
+              hint={cropShape ? t.tools.cropHint : t.tools.cropFreeHint}
+              onCancel={closeTool}
+              actions={[
+                {
+                  label: t.tools.cropSave,
+                  disabled: !region,
+                  run: () => save(t.actions.crop, { crop: region ?? undefined }),
+                },
+              ]}
+            >
+              <ChoiceRow
+                label={t.actions.crop}
+                value={cropShape}
+                options={[...CROP_SHAPES, { value: 0, label: t.tools.cropFree }]}
+                onChange={chooseShape}
+              />
+            </EditActions>
+          )}
+
+          {tool === 'speed' && (
+            <EditActions
+              t={t}
+              hint={t.tools.speedHint}
+              onCancel={closeTool}
+              actions={SPEEDS.map((speed) => ({
+                label: `${speed}×`,
+                run: () => save(`${speed}×`, { speed }),
+              }))}
+            />
+          )}
+
+          {tool === 'marks' && (
+            <MarksPanel
+              t={t}
+              draft={markDraft}
+              marks={marks}
+              positionMs={positionMs}
+              durationMs={recording.durationMs}
+              onDraft={setMarkDraft}
+              onChange={setMarks}
+              onSeek={seek}
+              onSave={() => save(t.actions.marks, { marks })}
+              onCancel={closeTool}
+            />
+          )}
+
+          {tool === 'voiceover' && voiceoverApi && (
+            <VoiceoverPanel
+              t={t}
+              api={voiceoverApi}
+              videoRef={videoRef}
+              hasSound={Boolean(recording.hasAudioTrack)}
+              onSave={(originalVolume) => save(t.actions.voiceover, { voiceover: { originalVolume } })}
+              onCancel={closeTool}
             />
           )}
 
@@ -272,36 +465,20 @@ export function RecordingsPlaybackModal({
               locale={locale}
               recordingId={recording.id}
               api={captionApi}
-              onSeek={(ms) => {
-                if (videoRef.current) videoRef.current.currentTime = ms / 1000;
-              }}
-              onBurn={(captions) =>
-                onEdit({
-                  ids: [recording.id],
-                  title: `${recording.title} (${t.captions.title})`,
-                  captions,
-                })
-              }
+              onSeek={seek}
+              onBurn={(captions) => save(t.captions.title, { captions })}
               onClose={closeTool}
             />
           )}
 
-          {tool === 'compress' && onEdit && (
+          {tool === 'compress' && (
             <EditActions
               t={t}
               hint={t.recordings.compressHint}
-              busy={isTrimming}
               onCancel={closeTool}
               actions={COMPRESS_PRESETS.map((preset) => ({
                 label: `${preset.shortSide}p`,
-                run: () =>
-                  void runEdit(() =>
-                    onEdit({
-                      ids: [recording.id],
-                      title: `${recording.title} (${preset.shortSide}p)`,
-                      ...preset,
-                    }),
-                  ),
+                run: () => save(`${preset.shortSide}p`, preset),
               }))}
             />
           )}
@@ -347,7 +524,7 @@ export function RecordingsPlaybackModal({
                 </label>
               ))}
               <p className="text-xs leading-relaxed text-[#98A0AD]">{t.recordings.trimHint}</p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={isTrimming}
@@ -356,6 +533,16 @@ export function RecordingsPlaybackModal({
                 >
                   {isTrimming ? t.recordings.trimming : t.recordings.trimSave}
                 </button>
+                {onEdit && (
+                  <button
+                    type="button"
+                    disabled={isTrimming || removesEverything}
+                    onClick={() => save(t.actions.trim, { cut: trimRange })}
+                    className={secondaryButton}
+                  >
+                    {t.actions.cutOut}
+                  </button>
+                )}
                 {onExportGif && (
                   <button
                     type="button"
@@ -439,49 +626,6 @@ export function RecordingsPlaybackModal({
                 <span>
                   {recording.savedToGallery ? t.recordings.inGallery : t.actions.saveToGallery}
                 </span>
-              </button>
-            )}
-            {onEdit && !trimRange && !tool && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setTool('compress')}
-                  className={secondaryButton}
-                >
-                  <Minimize2 className="h-3.5 w-3.5" strokeWidth={2} />
-                  <span>{t.actions.compress}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    videoRef.current?.pause();
-                    setTool('hide');
-                  }}
-                  className={secondaryButton}
-                >
-                  <EyeOff className="h-3.5 w-3.5" strokeWidth={2} />
-                  <span>{t.actions.hideArea}</span>
-                </button>
-                {captionApi && recording.hasAudioTrack && (
-                  <button
-                    type="button"
-                    onClick={() => setTool('captions')}
-                    className={secondaryButton}
-                  >
-                    <Captions className="h-3.5 w-3.5" strokeWidth={2} />
-                    <span>{t.captions.title}</span>
-                  </button>
-                )}
-              </>
-            )}
-            {onTrim && !trimRange && !tool && recording.durationMs > MIN_TRIM_MS * 2 && (
-              <button
-                type="button"
-                onClick={() => setTrimRange({ startMs: 0, endMs: recording.durationMs })}
-                className={secondaryButton}
-              >
-                <Scissors className="h-3.5 w-3.5" strokeWidth={2} />
-                <span>{t.actions.trim}</span>
               </button>
             )}
           </div>

@@ -71,10 +71,15 @@ Consent-based mobile and desktop screen recorder by **Rashid** at **Alkinggame S
   - Explicit loading skeleton, empty-library CTA, error alert with retry, and storage-usage totals
   - Rename, search, and sort recordings; lossless trimming on Android (saved as a new clip)
 - **Android Gallery Copies**: Recordings are copied automatically to `Movies/Alking Screen`, where they survive uninstalling. The automatic copy can be turned off, and an option keeps only the gallery copy to save space.
+- **Crash-Safe Recording (Android 10+)**: Every frame is noted in a small journal while recording. If the app is killed or the battery dies, the next look at the library repairs the file up to that moment.
+- **Quick Setup**: One tap selects settings for gaming, tutorials, or small files. The video shape can be fixed to portrait or landscape before recording.
+- **Sound Levels**: Separate levels (0–200%) for the microphone and device audio, plus noise reduction where the device offers it.
 - **Quick Settings Tile**: Start or stop a recording from the Android notification shade with the last app settings (system consent is still requested every time).
 - **Floating Control Panel (Android, off by default)**: Keeps the Alking Screen icon above other apps, before, during, and after a recording. Drag it anywhere; tap it to open a panel with a timer and start / pause / resume / draw / stop. Android's consent dialog still opens for every recording. The icon and panel disappear while recording, so they are not in the video: tap the screen edge where the icon was (or Pause in the notification) to pause and bring them back.
 - **Quick Stop (Android, off by default)**: Shake to stop, or stop on screen lock.
-- **Editing (Android)**: Compress to 720p or 480p, hide an area with a mosaic, merge clips, and save up to 10 seconds as a GIF. Every edit creates a new file; the original stays.
+- **Editing (Android)**: Compress to 720p or 480p, crop (9:16, 1:1, 16:9, or free), change the speed, remove a part from the middle, add text and arrows, add a voice-over, hide an area with a mosaic, merge clips, and save up to 10 seconds as a GIF. Every edit creates a new file; the original stays. Editing goes on in the background with progress and a cancel button.
+- **Multi-Select**: Share, merge, or delete several recordings at once.
+- **Clear Errors**: Every error says in the chosen language what went wrong and what to do.
 - **Captions (Android)**: Turns speech into text on the phone in Arabic, German, or English, using Whisper base through sherpa-onnx. The text can be corrected, added to the video, or shared as an SRT file. The first use downloads the speech model (about 160 MB) from Hugging Face and GitHub; the sound itself is never uploaded.
 - **Camera Bubble (Android, off by default)**: Shows the front camera on screen, so it appears in the recording.
 - **In-App Updates (Android)**: On start, the app asks GitHub for the latest release and offers *Update now* or *Later* (reminds again after a day). Downloads are checked against the release's SHA-256, and Android asks before installing. Only the version request goes to GitHub; no recordings or settings are sent.
@@ -287,7 +292,8 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 | `WRITE_EXTERNAL_STORAGE` (Android 9 and older only) | Saves gallery copies; newer versions need no storage permission |
 | `REQUEST_INSTALL_PACKAGES` | Installs updates the user accepts. Google Play does not allow self-updating apps, so remove it and the updater for a Play build |
 | `CAMERA` & `FOREGROUND_SERVICE_CAMERA` | Shows the camera bubble; requested only when the user turns it on |
-| `FOREGROUND_SERVICE_SPECIAL_USE` | Keeps the floating icon available while the user has it turned on |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | Keeps the floating icon available while the user has it turned on, and finishes video edits in the background |
+| `WAKE_LOCK` | Keeps the processor on while a video is processed with the screen off |
 | `SYSTEM_ALERT_WINDOW` | Shows the floating control panel and the camera bubble; requested only when the user turns them on |
 | `POST_NOTIFICATIONS` | Displays active recording status and Pause / Resume / Stop actions in Android's notification shade (Android 13+) |
 | `INTERNET` | Standard Capacitor WebView local-host bridge allowance |
@@ -298,7 +304,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 
 | Platform / Engine | Microphone | Internal System Audio | Notes |
 | :--- | :--- | :--- | :--- |
-| **Android (`MediaProjection`)** | Supported (with explicit runtime permission + fallback) | Supported on Android 10+ (`InternalAudioRecorder`) | Can be mixed with the microphone. Apps that block playback capture stay silent |
+| **Android (`MediaProjection`)** | Supported (with explicit runtime permission + fallback) | Supported on Android 10+ (`ScreenCaptureEncoder`) | Can be mixed with the microphone. Apps that block playback capture stay silent |
 | **Desktop Web (`getDisplayMedia`)** | Supported (mixed via `AudioContext`) | Browser / OS dependent | Requires user selection of tab/system audio in the browser consent dialog |
 | **Mobile Browser** | Unsupported for screen recording | Unsupported | Mobile browsers block cross-app screen capture; native Capacitor APK is required |
 | **iOS (`native/ios/`)** | Reference source only | Reference source only | Out of scope for Phase 2.1.2 verification |
@@ -327,10 +333,12 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 ## 14. Known Limitations
 
 - **Android Internal Audio**: Needs Android 10+, and apps can opt out of playback capture (calls and protected media stay silent).
-- **Editing**: Android only. Compressing, merging, and hiding an area re-encode the video, so keep the app open until they finish. A hidden area stays fixed for the whole clip.
+- **Editing**: Android only. All edits except trimming re-encode the video. Recording is not possible while a video is processed. A hidden area stays fixed for the whole clip.
+- **Rotation**: A video keeps the shape it started with, so turning the phone during a recording still adds black bars. Choose the shape first, or crop afterwards.
+- **Crash Safety**: Android 10 and newer only; older versions use `MediaRecorder`, whose unfinished files cannot be repaired.
 - **Captions**: Slower on older phones, and less accurate for Arabic dialects and noisy sound. Always check the text.
 - **Overlays**: Drawings and the camera bubble are drawn on the screen, so they appear in the recording. On Android 6, which cannot pause, the floating icon stays visible too.
-- **Not Yet Verified on a Phone**: Device audio sync, the camera bubble, editing tools, captions, and in-app updates have been built and unit-tested, but still need checks on real devices.
+- **Not Yet Verified on a Phone**: The new recording encoder and crash recovery, the camera bubble, editing tools, captions, and in-app updates have been built and unit-tested, but still need checks on real devices.
 - **Trimming**: Android only. Cuts start at the nearest earlier key frame (about one second).
 - **Physical Device & Toolchain Dependency**: Compiling `./gradlew assembleDebug` and testing hardware `MediaCodec` / `MediaProjection` behavior require a workstation with JDK 21, Android SDK 35, and a physical Android device.
 - **Mobile Browsers**: Safari/Chrome on Android and iOS cannot record other apps via Web APIs.
@@ -345,6 +353,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 - **Phase 2 / 2.1 / 2.1.2 (Complete)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
 - **v1.1.0 (Complete)**: Brand logo and icons, gallery copies, device audio, trimming, Quick Settings tile, and a round of recording fixes.
 - **v1.2.0 (Current version)**: Floating controls, drawing, shake or lock to stop, camera bubble, compress / merge / hide / GIF, trash, library lock, in-app updates, on-device captions, and CI.
+- **Next version (In development)**: Crash-safe recording, translated error messages, background editing, quick setup, sound levels, multi-select, speed, cut-out, crop, text and arrows, voice-over, and a welcome screen.
 - **Upcoming**: Validation on physical Android devices across API 23–35.
 
 ---

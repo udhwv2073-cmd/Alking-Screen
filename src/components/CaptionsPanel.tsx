@@ -9,7 +9,8 @@ interface CaptionsPanelProps {
   recordingId: string;
   api: CaptionApi;
   onSeek: (ms: number) => void;
-  onBurn: (captions: Caption[]) => Promise<void>;
+  /** Starts the edit; App closes this window. */
+  onBurn: (captions: Caption[]) => void;
   onClose: () => void;
 }
 
@@ -31,7 +32,7 @@ export function CaptionsPanel({
   const [language, setLanguage] = useState<CaptionLanguage>(locale);
   const [captions, setCaptions] = useState<Caption[] | null>(null);
   const [modelBytesNeeded, setModelBytesNeeded] = useState(0);
-  const [busy, setBusy] = useState<'transcribe' | 'burn' | null>(null);
+  const [busy, setBusy] = useState<'transcribe' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function CaptionsPanel({
     setBusy(null);
   };
 
-  const withSaved = async (action: (current: Caption[]) => Promise<void>) => {
+  const withSaved = async (action: (current: Caption[]) => Promise<void> | void) => {
     if (!captions) return;
     try {
       await api.save(recordingId, captions);
@@ -72,12 +73,6 @@ export function CaptionsPanel({
     } catch {
       setMessage(t.captions.failed);
     }
-  };
-
-  const burn = async () => {
-    setBusy('burn');
-    await withSaved(onBurn);
-    setBusy(null);
   };
 
   const languageLabel = (code: CaptionLanguage) =>
@@ -152,11 +147,6 @@ export function CaptionsPanel({
           <span dir="ltr">{api.progress.percent}%</span>
         </div>
       )}
-      {busy === 'burn' && (
-        <p role="status" className="text-xs text-[#98A0AD]">
-          {t.recordings.editing}
-        </p>
-      )}
       {message && (
         <p role="alert" className="text-xs text-[#E5A93C]">
           {message}
@@ -169,7 +159,7 @@ export function CaptionsPanel({
             <button
               type="button"
               disabled={busy !== null}
-              onClick={() => void burn()}
+              onClick={() => void withSaved(onBurn)}
               className={primaryButton}
             >
               {t.captions.burn}
@@ -203,7 +193,6 @@ export function CaptionsPanel({
         )}
         <button
           type="button"
-          disabled={busy === 'burn'}
           onClick={busy === 'transcribe' ? api.cancel : onClose}
           className={secondaryButton}
         >

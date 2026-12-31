@@ -9,7 +9,10 @@ The project has been converted into a **dedicated mobile screen recorder** with 
 - **Native Wrapper**: Capacitor (`capacitor.config.ts`) wrapping the compiled `dist/` bundle.
 - **Real Engines**:
   - **Android (`native/android/`)**: `MediaProjection` + `ScreenRecordForegroundService` (foreground service notification with Pause/Resume/Stop actions, rotation listener, resolution scaling, low-storage guard, `MediaMetadataRetriever` thumbnails, `FileProvider` sharing). Supporting files:
-    - `InternalAudioRecorder.kt`: H.264 + AAC encoder used when device audio is on (Android 10+); `MediaRecorder` handles every other session and is the fallback.
+    - `ScreenCaptureEncoder.kt`: H.264 + AAC encoder for every session on Android 10+ (device audio, microphone, both, or none); `MediaRecorder` handles older versions and is the fallback.
+    - `CrashSafeMp4.kt`: MP4 writer that notes each sample in a `.mp4.idx` journal. `recoverInterruptedRecordings()` finishes `.mp4.part` files from that journal when the library is listed.
+    - `EditWork.kt`: runs one long edit or transcription at a time in a foreground service, with progress and cancel; also records voice-overs.
+    - `EditOverlays.kt`: draws text and arrows into the video.
     - `FloatingPanel.kt`, `OverlayWindows.kt`: `FloatingPanelService` owns the floating icon, control panel, and drawing layer. It only sends commands to `ScreenRecordForegroundService` and mirrors its state.
     - `SessionControls.kt`, `CameraBubble.kt`: shake or lock to stop, and the camera preview.
     - `QuickRecord.kt`: Quick Settings tile, and the consent screen shared with the floating panel.

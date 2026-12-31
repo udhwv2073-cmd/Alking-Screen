@@ -25,6 +25,9 @@ export type CountdownSeconds = 0 | 3 | 5 | 10;
 /** 0 means no limit. */
 export type MaxDurationMinutes = 0 | 5 | 15 | 30 | 60;
 
+/** One video has one shape; `auto` uses the way the phone is held at the start. */
+export type VideoOrientation = 'auto' | 'portrait' | 'landscape';
+
 export type RecordingSort = 'newest' | 'oldest' | 'largest' | 'name';
 
 export interface ScreenRecorderSettings {
@@ -45,6 +48,12 @@ export interface ScreenRecorderSettings {
   floatingControls: boolean;
   cameraBubble: boolean;
   lockLibrary: boolean;
+  /** Android only. */
+  orientation: VideoOrientation;
+  /** Percent; 100 keeps the original level. */
+  microphoneVolume: number;
+  deviceVolume: number;
+  noiseReduction: boolean;
 }
 
 export type RecorderEngineKind = 'web_display_media' | 'android_media_projection' | 'ios_replaykit';
@@ -66,6 +75,11 @@ export type RecorderErrorCode =
   | 'delete_failed'
   | 'share_failed'
   | 'interrupted'
+  | 'edit_busy'
+  | 'edit_cancelled'
+  | 'edit_failed'
+  | 'no_size_gain'
+  | 'mic_unavailable'
   | 'unknown';
 
 export interface RecorderError {
@@ -85,6 +99,7 @@ export interface ScreenRecorderCapabilities {
   supportsPauseResume: boolean;
   supportsMicrophone: boolean;
   supportsInternalAudio: boolean;
+  supportsNoiseReduction: boolean;
   internalAudioCaveat: 'native_os_policy' | 'browser_tab_or_system' | 'unsupported';
   supportsLocalStorage: boolean;
   supportsWebShareFiles: boolean;
@@ -118,7 +133,7 @@ export interface RecordingMetadata {
 }
 
 /** Fractions of the displayed frame, measured from its top left. */
-export interface HiddenRegion {
+export interface FrameRegion {
   left: number;
   top: number;
   width: number;
@@ -151,8 +166,43 @@ export interface EditRequest {
   /** Target size of the shorter side; set together with `bitrate` to compress. */
   shortSide?: number;
   bitrate?: number;
-  region?: HiddenRegion;
+  /** Area to hide with a mosaic. */
+  region?: FrameRegion;
+  /** Area to keep. */
+  crop?: FrameRegion;
   captions?: Caption[];
+  marks?: Mark[];
+  /** Part to remove. */
+  cut?: { startMs: number; endMs: number };
+  speed?: number;
+  /** Adds the commentary recorded last; `originalVolume` runs from 0 to 1. */
+  voiceover?: { originalVolume: number };
+}
+
+/** Text at (x, y), or an arrow from there to (x2, y2). Fractions of the frame, like FrameRegion. */
+export interface Mark {
+  kind: 'text' | 'arrow';
+  startMs: number;
+  endMs: number;
+  x: number;
+  y: number;
+  x2: number;
+  y2: number;
+  text: string;
+  color: string;
+}
+
+export interface VoiceoverApi {
+  /** Resolves once the microphone is recording. */
+  start: () => Promise<void>;
+  /** False when nothing was recorded. */
+  stop: () => Promise<boolean>;
+  discard: () => void;
+}
+
+export interface EditProgress {
+  percent: number;
+  kind: 'video' | 'captions';
 }
 
 export interface ActiveRecordingResult {
@@ -171,6 +221,7 @@ export interface RecorderLifecycleEvent {
   timestamp: string;
   type: 'state' | 'permission' | 'audio' | 'storage' | 'interruption' | 'error';
   message: string;
+  code?: RecorderErrorCode;
 }
 
 export interface RecordingStartCallbacks {

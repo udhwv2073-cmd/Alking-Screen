@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { BottomNav, type AppTab } from './components/BottomNav';
+import { EditProgressBar } from './components/EditProgressBar';
 import { PhaseNotice } from './components/PhaseNotice';
 import { RecorderHomeScreen } from './components/RecorderHomeScreen';
 import { RecordingsPlaybackModal } from './components/RecordingsPlaybackModal';
@@ -8,8 +9,11 @@ import { RecordingsScreen } from './components/RecordingsScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { TopBar } from './components/TopBar';
 import { UpdateDialog } from './components/UpdateDialog';
+import { markWelcomeSeen, shouldShowWelcome, WelcomeDialog } from './components/WelcomeDialog';
+import { translateMessage } from './i18n/messages';
 import { getLocaleConfig, TRANSLATIONS, type Locale } from './i18n/translations';
 import { fetchUpdate, isUpdateSnoozed, snoozeUpdate, type AppUpdate } from './recorder/appUpdate';
+import { RECORDING_PRESETS } from './recorder/config';
 import { detectNativeRecorderBridge } from './recorder/nativeBridge';
 import type { EditRequest, RecordingMetadata } from './recorder/types';
 import { useScreenRecorder } from './recorder/useScreenRecorder';
@@ -74,6 +78,7 @@ export default function App() {
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+  const [showWelcome, setShowWelcome] = useState(shouldShowWelcome);
 
   const showNotice = useCallback((message: string) => {
     if (noticeTimerRef.current !== null) {
@@ -93,6 +98,17 @@ export default function App() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (recorder.recoveredCount > 0) showNotice(t.recordings.recoveredNotice);
+    // Only new recoveries matter, not a change of language.
+  }, [recorder.recoveredCount]);
+
+  // Tells the user why a recording ended by itself.
+  const interruption = recorder.events.find((event) => event.type === 'interruption');
+  useEffect(() => {
+    if (interruption) showNotice(translateMessage(interruption.message, locale));
+  }, [interruption?.id]);
 
   const handleShareRecording = useCallback(
     async (meta: RecordingMetadata) => {
@@ -118,6 +134,24 @@ export default function App() {
       const deleted = await recorder.deleteRecording(id);
       if (!deleted) showNotice(t.recordings.deleteFailedNotice);
       else showNotice(inGallery ? t.recordings.deletedKeptInGallery : t.recordings.deletedNotice);
+    },
+    [recorder, showNotice, t.recordings],
+  );
+
+  const handleShareMany = useCallback(
+    async (items: RecordingMetadata[]) => {
+      const outcome = await recorder.shareRecordings(items);
+      if (outcome === 'shared') showNotice(t.recordings.sharedNotice);
+      else if (outcome === 'downloaded') showNotice(t.recordings.downloadedNotice);
+      else showNotice(t.recordings.shareFailedNotice);
+    },
+    [recorder, showNotice, t.recordings],
+  );
+
+  const handleDeleteMany = useCallback(
+    async (ids: string[]) => {
+      const complete = await recorder.deleteRecordings(ids);
+      showNotice(complete ? t.recordings.deletedManyNotice : t.recordings.deleteFailedNotice);
     },
     [recorder, showNotice, t.recordings],
   );
@@ -197,11 +231,12 @@ export default function App() {
 
   const handleEdit = useCallback(
     async (request: EditRequest) => {
-      const ok = await recorder.editRecordings(request);
-      showNotice(ok ? t.recordings.editedNotice : t.recordings.editFailedNotice);
-      if (ok) setSelectedId(null);
+      // The work goes on in the background, so nothing keeps the user in this window.
+      setSelectedId(null);
+      const problem = await recorder.editRecordings(request);
+      showNotice(problem ? t.errors[problem] : t.recordings.editedNotice);
     },
-    [recorder, showNotice, t.recordings],
+    [recorder, showNotice, t],
   );
 
   const handleExportGif = useCallback(
@@ -277,6 +312,7 @@ export default function App() {
                 includeMicrophone: !recorder.settings.includeMicrophone,
               })
             }
+            onSelectPreset={(id) => recorder.updateSettings(RECORDING_PRESETS[id])}
             onOpenSettings={() => setActiveTab('settings')}
             onOpenRecordings={() => setActiveTab('recordings')}
             onDismissCompleted={recorder.dismissCompletedNotice}
@@ -309,10 +345,12 @@ export default function App() {
                 : undefined
             }
             onMerge={isAndroidApp ? handleEdit : undefined}
+            onShareMany={handleShareMany}
+            onDeleteMany={handleDeleteMany}
             onRestore={(id) => void recorder.restoreRecording(id)}
             onPurge={(id) => void recorder.purgeRecording(id)}
             isLoading={recorder.isLoadingRecordings}
-            loadError={recorder.recordingsError}
+            loadError={recorder.recordingsError && t.errors[recorder.recordingsError]}
             onRetryLoad={() => void recorder.refreshRecordings()}
             onGoToRecord={() => setActiveTab('record')}
             onPlay={(meta) => setSelectedId(meta.id)}
@@ -328,6 +366,8 @@ export default function App() {
         {activeTab === 'settings' && (
           <SettingsScreen
             t={t}
+            locale={locale}
+            onShowWelcome={() => setShowWelcome(true)}
             settings={recorder.settings}
             capabilities={recorder.capabilities}
             recordings={recorder.recordings}
@@ -350,13 +390,28 @@ export default function App() {
       />
 
       {/* Never interrupts a recording; the dialog appears once the recorder is idle again. */}
-      {update && recorder.state === 'idle' && (
+      {update && recorder.state === 'idle' && !showWelcome && (
         <UpdateDialog
           t={t}
           update={update}
           percent={updatePercent}
           onUpdate={() => void installUpdate()}
           onLater={postponeUpdate}
+        />
+      )}
+
+      {recorder.editProgress && !selectedRecording && (
+        <EditProgressBar t={t} progress={recorder.editProgress} onCancel={recorder.cancelEdit} />
+      )}
+
+      {showWelcome && (
+        <WelcomeDialog
+          t={t}
+          isAndroidApp={isAndroidApp}
+          onClose={() => {
+            markWelcomeSeen();
+            setShowWelcome(false);
+          }}
         />
       )}
 
@@ -370,6 +425,7 @@ export default function App() {
         onEdit={isAndroidApp ? handleEdit : undefined}
         onExportGif={isAndroidApp ? handleExportGif : undefined}
         captionApi={isAndroidApp ? recorder.captionApi : undefined}
+        voiceoverApi={isAndroidApp ? recorder.voiceoverApi : undefined}
         onSaveToGallery={isAndroidApp ? (id) => void handleSaveToGallery(id) : undefined}
         onLoadUrl={recorder.loadRecordingObjectUrl}
         onShare={(meta) => void handleShareRecording(meta)}

@@ -11,8 +11,10 @@ import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.alking.cameraai.R
 
 /** Quick Settings tile: starts a recording with the last app settings, or stops the active one. */
 @RequiresApi(Build.VERSION_CODES.N)
@@ -73,6 +75,12 @@ class QuickRecordActivity : Activity() {
         isOpen = true
         if (savedInstanceState != null) return
         if (ScreenRecordForegroundService.currentState != "idle") {
+            finish()
+            return
+        }
+        // Editing and recording would compete for the same hardware encoder.
+        if (EditWork.isActive) {
+            Toast.makeText(this, R.string.edit_busy, Toast.LENGTH_LONG).show()
             finish()
             return
         }

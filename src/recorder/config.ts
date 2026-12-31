@@ -1,5 +1,5 @@
 import type {
-  HiddenRegion,
+  FrameRegion,
   RecorderEngineKind,
   RecordingFps,
   RecordingMetadata,
@@ -25,7 +25,44 @@ export const DEFAULT_RECORDER_SETTINGS: ScreenRecorderSettings = {
   floatingControls: false,
   cameraBubble: false,
   lockLibrary: false,
+  orientation: 'auto',
+  microphoneVolume: 100,
+  deviceVolume: 100,
+  noiseReduction: true,
 };
+
+export const MAX_VOLUME = 200;
+
+export type PresetId = 'game' | 'lesson' | 'small';
+
+/** Only what the preset is about; every other setting stays as the user left it. */
+export const RECORDING_PRESETS: Record<PresetId, Partial<ScreenRecorderSettings>> = {
+  game: {
+    resolution: '1080p',
+    fps: 60,
+    quality: 'high',
+    includeInternalAudio: true,
+    includeMicrophone: false,
+    orientation: 'landscape',
+  },
+  lesson: {
+    resolution: '1080p',
+    fps: 30,
+    quality: 'high',
+    includeInternalAudio: true,
+    includeMicrophone: true,
+    orientation: 'auto',
+  },
+  small: { resolution: '720p', fps: 24, quality: 'standard', orientation: 'auto' },
+};
+
+export function activePreset(settings: ScreenRecorderSettings): PresetId | null {
+  const matches = (id: PresetId) =>
+    Object.entries(RECORDING_PRESETS[id]).every(
+      ([key, value]) => settings[key as keyof ScreenRecorderSettings] === value,
+    );
+  return (Object.keys(RECORDING_PRESETS) as PresetId[]).find(matches) ?? null;
+}
 
 export const LOW_STORAGE_THRESHOLD_BYTES = 150 * 1024 * 1024; // 150 MB
 
@@ -101,7 +138,7 @@ const MIN_REGION_SIDE = 0.02;
 export function regionFromPoints(
   a: { x: number; y: number },
   b: { x: number; y: number },
-): HiddenRegion | null {
+): FrameRegion | null {
   const clip = (value: number) => Math.min(1, Math.max(0, value));
   const left = clip(Math.min(a.x, b.x));
   const top = clip(Math.min(a.y, b.y));
@@ -109,6 +146,19 @@ export function regionFromPoints(
   const height = clip(Math.max(a.y, b.y)) - top;
   if (width < MIN_REGION_SIDE || height < MIN_REGION_SIDE) return null;
   return { left, top, width, height };
+}
+
+/** The largest area with the given shape (width / height), moved as close to `center` as fits. */
+export function cropRegion(
+  videoWidth: number,
+  videoHeight: number,
+  aspect: number,
+  center: { x: number; y: number },
+): FrameRegion {
+  const width = Math.min(1, (aspect * videoHeight) / videoWidth);
+  const height = Math.min(1, videoWidth / (aspect * videoHeight));
+  const place = (middle: number, size: number) => Math.min(1 - size, Math.max(0, middle - size / 2));
+  return { left: place(center.x, width), top: place(center.y, height), width, height };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -244,6 +294,7 @@ export interface CapabilityProbeInput {
   };
   nativeSupportsPauseResume?: boolean;
   nativeSupportsInternalAudio?: boolean;
+  nativeSupportsNoiseReduction?: boolean;
   storageEstimate?: { freeBytes: number | null; totalBytes: number | null };
 }
 
@@ -280,6 +331,7 @@ export function buildRecorderCapabilities(
       supportsPauseResume,
       supportsMicrophone: true,
       supportsInternalAudio,
+      supportsNoiseReduction: input.nativeSupportsNoiseReduction ?? false,
       internalAudioCaveat: supportsInternalAudio ? 'native_os_policy' : 'unsupported',
       supportsLocalStorage: true,
       supportsWebShareFiles: true,
@@ -306,6 +358,7 @@ export function buildRecorderCapabilities(
     supportsPauseResume: supportsScreenCapture && input.hasPauseResume,
     supportsMicrophone: input.isSecureContext && input.hasGetUserMedia,
     supportsInternalAudio: supportsScreenCapture,
+    supportsNoiseReduction: input.isSecureContext && input.hasGetUserMedia,
     internalAudioCaveat: supportsScreenCapture
       ? 'browser_tab_or_system'
       : 'unsupported',
