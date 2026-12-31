@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="#16-branding--app-icon"><img src="https://img.shields.io/badge/version-1.2.0-E5A93C?style=for-the-badge&labelColor=06070B" alt="Version 1.2.0" /></a>
+  <a href="#16-branding--app-icon"><img src="https://img.shields.io/badge/version-1.3.0-E5A93C?style=for-the-badge&labelColor=06070B" alt="Version 1.3.0" /></a>
   <img src="https://img.shields.io/badge/platform-Android%20%C2%B7%20Web-06070B?style=for-the-badge&labelColor=06070B" alt="Platform: Android and Web" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-E5A93C?style=for-the-badge&labelColor=06070B" alt="License: MIT" /></a>
 </p>
@@ -13,7 +13,7 @@
   Record your screen on-device, keep every file local, and share or delete it on your terms.
 </p>
 
-> **Version `1.2.0` (`versionCode 3`)**: floating controls, camera bubble, drawing, editing tools, trash, library lock, and in-app updates. Download builds from [Releases](https://github.com/udhwv2073-cmd/Alking-Screen/releases).
+> **Version `1.3.0` (`versionCode 4`)**: crash-safe recording, background editing, new editing tools, quick setup, sound levels, and clear errors in every language. Download builds from [Releases](https://github.com/udhwv2073-cmd/Alking-Screen/releases).
 
 ---
 
@@ -43,7 +43,7 @@ Consent-based mobile and desktop screen recorder by **Rashid** at **Alkinggame S
 | **Developer** | Rashid |
 | **Studio** | Alkinggame STUDIO |
 | **Package** | `com.alking.cameraai` |
-| **Current version** | `1.2.0` (`versionCode 3`) |
+| **Current version** | `1.3.0` (`versionCode 4`) |
 | **Platforms** | Android 6.0+ (API 23–35) · Desktop web |
 | **License** | MIT |
 
@@ -239,7 +239,7 @@ npm run build
 npx cap sync android
 ```
 
-2. Build the debug APK using Gradle (current version: `versionName "1.2.0"`, `versionCode 3` in `android/app/build.gradle`):
+2. Build the debug APK using Gradle (current version: `versionName "1.3.0"`, `versionCode 4` in `android/app/build.gradle`):
 
 ```bash
 cd android
@@ -338,7 +338,7 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 - **Crash Safety**: Android 10 and newer only; older versions use `MediaRecorder`, whose unfinished files cannot be repaired.
 - **Captions**: Slower on older phones, and less accurate for Arabic dialects and noisy sound. Always check the text.
 - **Overlays**: Drawings and the camera bubble are drawn on the screen, so they appear in the recording. On Android 6, which cannot pause, the floating icon stays visible too.
-- **Not Yet Verified on a Phone**: The new recording encoder and crash recovery, the camera bubble, editing tools, captions, and in-app updates have been built and unit-tested, but still need checks on real devices.
+- **Not Yet Verified on a Phone**: Crash recovery, pausing with the new encoder, sound levels, noise reduction, the camera bubble, captions, and in-app updates have been built and unit-tested, but still need checks on real devices.
 - **Trimming**: Android only. Cuts start at the nearest earlier key frame (about one second).
 - **Physical Device & Toolchain Dependency**: Compiling `./gradlew assembleDebug` and testing hardware `MediaCodec` / `MediaProjection` behavior require a workstation with JDK 21, Android SDK 35, and a physical Android device.
 - **Mobile Browsers**: Safari/Chrome on Android and iOS cannot record other apps via Web APIs.
@@ -352,8 +352,8 @@ Declared in `android/app/src/main/AndroidManifest.xml` (and `native/android/Andr
 - **Phase 1.2 (Complete)**: Architecture stabilization, strict No-Music Policy, IndexedDB v2 schema, hardened Express queue, and native safety hardening.
 - **Phase 2 / 2.1 / 2.1.2 (Complete)**: Android `MediaProjection` hardening, Capacitor Android integration, API 23–25 path validation compatibility, dev server stabilization, refreshed dark-first UI/UX, and updated documentation.
 - **v1.1.0 (Complete)**: Brand logo and icons, gallery copies, device audio, trimming, Quick Settings tile, and a round of recording fixes.
-- **v1.2.0 (Current version)**: Floating controls, drawing, shake or lock to stop, camera bubble, compress / merge / hide / GIF, trash, library lock, in-app updates, on-device captions, and CI.
-- **Next version (In development)**: Crash-safe recording, translated error messages, background editing, quick setup, sound levels, multi-select, speed, cut-out, crop, text and arrows, voice-over, and a welcome screen.
+- **v1.2.0 (Complete)**: Floating controls, drawing, shake or lock to stop, camera bubble, compress / merge / hide / GIF, trash, library lock, in-app updates, on-device captions, and CI.
+- **v1.3.0 (Current version)**: Crash-safe recording, translated error messages, background editing, quick setup, sound levels, multi-select, speed, cut-out, crop, text and arrows, voice-over, and a welcome screen.
 - **Upcoming**: Validation on physical Android devices across API 23–35.
 
 ---
