@@ -22,4 +22,7 @@
     <string name="edit_failed">Das Video konnte nicht verarbeitet werden</string>
     <string name="edit_cancel">Abbrechen</string>
     <string name="edit_busy">Beende oder stoppe zuerst die Videoverarbeitung.</string>
+    <string name="notice_lower_size">Qualität für dieses Handy gesenkt</string>
+    <string name="notice_overloaded">Das Handy ist überlastet, die Qualität wurde gesenkt</string>
+    <string name="notice_mic_taken">Eine andere App nutzt das Mikrofon: Deine Stimme wird nicht aufgenommen</string>
 </resources>

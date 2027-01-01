@@ -76,6 +76,7 @@ export default function App() {
   }, []);
 
   const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [batteryUnrestricted, setBatteryUnrestricted] = useState<boolean | null>(null);
   const [update, setUpdate] = useState<AppUpdate | null>(null);
   const [updatePercent, setUpdatePercent] = useState<number | null>(null);
   const [showWelcome, setShowWelcome] = useState(shouldShowWelcome);
@@ -161,7 +162,9 @@ export default function App() {
     const plugin = detectNativeRecorderBridge().plugin;
     void (async () => {
       try {
-        const version = (await plugin?.getCapabilities())?.appVersion;
+        const native = await plugin?.getCapabilities();
+        setBatteryUnrestricted(native?.batteryUnrestricted ?? null);
+        const version = native?.appVersion;
         if (!version) return;
         setAppVersion(version);
         const found = await fetchUpdate(version);
@@ -186,6 +189,13 @@ export default function App() {
       showNotice(t.update.checkFailed);
     }
   }, [appVersion, showNotice, t.update]);
+
+  const openBatterySettings = useCallback(async () => {
+    const result = await detectNativeRecorderBridge()
+      .plugin?.openBatterySettings?.()
+      .catch(() => null);
+    if (result) setBatteryUnrestricted(result.unrestricted);
+  }, []);
 
   const installUpdate = useCallback(async () => {
     if (!update) return;
@@ -375,6 +385,8 @@ export default function App() {
             onUpdateSettings={recorder.updateSettings}
             onToggleOverlay={(key) => void handleToggleOverlay(key)}
             onToggleLibraryLock={() => void handleToggleLibraryLock()}
+            batteryUnrestricted={batteryUnrestricted}
+            onOpenBatterySettings={() => void openBatterySettings()}
             appVersion={appVersion}
             onCheckForUpdate={appVersion ? () => void checkForUpdate() : undefined}
           />

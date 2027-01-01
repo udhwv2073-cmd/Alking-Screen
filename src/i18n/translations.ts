@@ -243,6 +243,10 @@ export interface TranslationDictionary {
     orientation: string;
     orientationAuto: string;
     orientationHint: string;
+    battery: string;
+    batteryDesc: string;
+    batteryOk: string;
+    batteryOpen: string;
     microphoneVolume: string;
     deviceVolume: string;
     noiseReduction: string;
@@ -540,7 +544,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       cameraBubbleDesc: 'Shows the front camera on screen while recording. Drag it to move it.',
       orientation: 'Video shape',
       orientationAuto: 'Automatic',
-      orientationHint: 'A video keeps one shape. For a game that opens sideways, choose landscape first to avoid black bars.',
+      orientationHint: 'Automatic on Android 10 or newer: when a game opens sideways, the recording continues in a second, sideways video. Choose landscape for one video from the start.',
+      battery: 'Keep recording during heavy games',
+      batteryDesc: 'Android may close the app to save power. Open its settings, tap Battery and choose “Unrestricted” or “Don’t optimise”.',
+      batteryOk: 'Android will not stop the recording to save power.',
+      batteryOpen: 'Open app settings',
       microphoneVolume: 'Microphone level',
       deviceVolume: 'Device audio level',
       noiseReduction: 'Noise reduction',
@@ -550,6 +558,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     presets: {
       label: 'Quick setup',
+      heavyGame: 'Heavy games',
       game: 'Gaming',
       lesson: 'Tutorial',
       small: 'Small file',
@@ -861,7 +870,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       cameraBubbleDesc: 'Zeigt die Frontkamera während der Aufnahme. Zum Verschieben ziehen.',
       orientation: 'Videoformat',
       orientationAuto: 'Automatisch',
-      orientationHint: 'Ein Video behält ein Format. Wähle vor einem Spiel im Querformat „Querformat“, um schwarze Balken zu vermeiden.',
+      orientationHint: 'Automatisch ab Android 10: Öffnet sich ein Spiel im Querformat, läuft die Aufnahme in einem zweiten Video im Querformat weiter. Wähle „Querformat“ für ein einziges Video.',
+      battery: 'Aufnahme bei schweren Spielen schützen',
+      batteryDesc: 'Android kann die App schließen, um Strom zu sparen. Öffne ihre Einstellungen, tippe auf „Akku“ und wähle „Nicht eingeschränkt“ oder „Nicht optimieren“.',
+      batteryOk: 'Android beendet die Aufnahme nicht, um Strom zu sparen.',
+      batteryOpen: 'App-Einstellungen öffnen',
       microphoneVolume: 'Mikrofonlautstärke',
       deviceVolume: 'Lautstärke des Gerätetons',
       noiseReduction: 'Rauschunterdrückung',
@@ -871,6 +884,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     presets: {
       label: 'Schnelleinstellung',
+      heavyGame: 'Schwere Spiele',
       game: 'Spiele',
       lesson: 'Erklärvideo',
       small: 'Kleine Datei',
@@ -1182,7 +1196,11 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
       cameraBubbleDesc: 'تعرض الكاميرا الأمامية على الشاشة أثناء التسجيل. اسحبها لتحريكها.',
       orientation: 'شكل الفيديو',
       orientationAuto: 'تلقائي',
-      orientationHint: 'للفيديو شكل واحد من بدايته. إذا كانت اللعبة تفتح بالعرض فاختر «أفقي» قبل التسجيل لتجنب الحواف السوداء.',
+      orientationHint: '«تلقائي» على أندرويد 10 أو أحدث: إذا فُتحت لعبة بالعرض يستمر التسجيل في فيديو ثانٍ أفقي. اختر «أفقي» لتحصل على فيديو واحد من البداية.',
+      battery: 'حماية التسجيل أثناء الألعاب الثقيلة',
+      batteryDesc: 'قد يغلق أندرويد التطبيق لتوفير الطاقة. افتح إعداداته واضغط «البطارية» ثم اختر «غير مقيّد» أو «عدم التحسين».',
+      batteryOk: 'لن يوقف أندرويد التسجيل لتوفير الطاقة.',
+      batteryOpen: 'فتح إعدادات التطبيق',
       microphoneVolume: 'مستوى الميكروفون',
       deviceVolume: 'مستوى صوت الجهاز',
       noiseReduction: 'تقليل الضجيج',
@@ -1192,6 +1210,7 @@ export const TRANSLATIONS: Record<Locale, TranslationDictionary> = {
     },
     presets: {
       label: 'إعداد سريع',
+      heavyGame: 'ألعاب ثقيلة',
       game: 'ألعاب',
       lesson: 'شرح',
       small: 'حجم صغير',

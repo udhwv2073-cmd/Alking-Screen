@@ -51,6 +51,8 @@ export interface AlkingScreenRecorderNativePlugin {
     availableStorageBytes: number | null;
     appVersion?: string;
     supportsNoiseReduction?: boolean;
+    /** False while Android may close the app in the background to save power. */
+    batteryUnrestricted?: boolean;
     /** Present while a video is processed in the background. */
     edit?: EditProgress;
     activeState?: ScreenRecorderState;
@@ -118,6 +120,8 @@ export interface AlkingScreenRecorderNativePlugin {
   ): Promise<PluginListenerHandle>;
   requestCameraPermission?(): Promise<{ granted: boolean }>;
   requestOverlayPermission?(): Promise<{ granted: boolean }>;
+  /** Opens the app's Android settings page and answers when the user is back. */
+  openBatterySettings?(): Promise<{ unrestricted: boolean }>;
   authenticate?(options: { title: string }): Promise<{ available: boolean; success: boolean }>;
   addListener?(
     eventName: 'gallerySaved',

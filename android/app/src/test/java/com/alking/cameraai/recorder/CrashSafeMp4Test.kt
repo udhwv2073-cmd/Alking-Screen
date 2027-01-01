@@ -2,6 +2,8 @@ package com.alking.cameraai.recorder
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +48,38 @@ class CrashSafeMp4Test {
         assertTrue(CrashSafeMp4Writer.recover(crashed, leftJournal))
         assertArrayEquals(closed.readBytes(), crashed.readBytes())
         assertFalse(leftJournal.exists())
+    }
+
+    @Test
+    fun queuedWriterGivesTheSameFileEvenWhenItsQueueIsTiny() {
+        val direct = File(folder.root, "direct.mp4")
+        CrashSafeMp4Writer(direct, File(folder.root, "direct.idx"), video, audio).use { write(it, 0..499) }
+
+        val queued = File(folder.root, "queued.mp4")
+        val target = CrashSafeMp4Writer(queued, File(folder.root, "queued.idx"), video, audio)
+        QueuedMp4Writer(target, maxBytes = 20L) { throw AssertionError("write failed") }.use { writer ->
+            for (i in 0..499) {
+                writer.write(CrashSafeMp4Writer.VIDEO, ByteBuffer.wrap(frame(i)), 7, i * 33_333L, i % 30 == 0)
+                val sound = ByteBuffer.wrap(byteArrayOf(1, 2, i.toByte()))
+                writer.write(CrashSafeMp4Writer.AUDIO, sound, 3, i * 23_220L + 5_000L, true)
+            }
+        }
+        assertArrayEquals(direct.readBytes(), queued.readBytes())
+    }
+
+    @Test
+    fun failingStorageIsReportedOnceAndNeverBlocksTheEncoder() {
+        val target = CrashSafeMp4Writer(File(folder.root, "full.mp4"), File(folder.root, "full.idx"), video, audio)
+        write(target, 0..1)
+        target.close() // Every write from here on fails, as on a full disk.
+        val errors = AtomicInteger()
+        val writer = QueuedMp4Writer(target, maxBytes = 20L) { errors.incrementAndGet() }
+        for (i in 0..199) writer.write(CrashSafeMp4Writer.VIDEO, ByteBuffer.wrap(frame(i)), 7, i * 33_333L, false)
+        try {
+            writer.close()
+        } catch (_: Exception) {
+        }
+        assertEquals(1, errors.get())
     }
 
     @Test

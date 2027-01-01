@@ -225,6 +225,8 @@ test('a preset is recognised until one of its settings changes', () => {
   // Settings a preset does not mention are kept and do not matter.
   assert.equal(activePreset({ ...chosen, countdownSeconds: 10, lockLibrary: true }), 'game');
   assert.equal(activePreset({ ...chosen, fps: 30 }), null);
+  const heavy = { ...DEFAULT_RECORDER_SETTINGS, ...RECORDING_PRESETS.heavyGame };
+  assert.equal(activePreset(heavy), 'heavyGame');
 });
 
 test('cropRegion keeps the shape, fills the frame and never leaves it', () => {

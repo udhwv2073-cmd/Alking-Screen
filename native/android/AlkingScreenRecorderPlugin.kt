@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
 import android.system.ErrnoException
@@ -261,6 +262,7 @@ class AlkingScreenRecorderPlugin : Plugin() {
             put("appVersion", context.packageManager.getPackageInfo(context.packageName, 0).versionName)
             put("supportsNoiseReduction", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && NoiseSuppressor.isAvailable())
             if (EditWork.isActive) put("edit", editPayload("running", EditWork.percent, EditWork.title))
+            put("batteryUnrestricted", isBatteryUnrestricted())
             put("canDrawOverlays", Settings.canDrawOverlays(context))
             put("activeState", snapshot.state)
             put("elapsedMs", snapshot.elapsedMs)
@@ -975,6 +977,26 @@ class AlkingScreenRecorderPlugin : Plugin() {
     @ActivityCallback
     private fun overlayPermissionResult(call: PluginCall?, result: ActivityResult) {
         call?.resolve(JSObject().put("granted", Settings.canDrawOverlays(context)))
+    }
+
+    private fun isBatteryUnrestricted(): Boolean =
+        (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .isIgnoringBatteryOptimizations(context.packageName)
+
+    /** Opens the app's page in the Android settings; the user decides there. */
+    @PluginMethod
+    fun openBatterySettings(call: PluginCall) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        try {
+            startActivityForResult(call, intent, "batterySettingsResult")
+        } catch (_: ActivityNotFoundException) {
+            call.resolve(JSObject().put("unrestricted", isBatteryUnrestricted()))
+        }
+    }
+
+    @ActivityCallback
+    private fun batterySettingsResult(call: PluginCall?, result: ActivityResult) {
+        call?.resolve(JSObject().put("unrestricted", isBatteryUnrestricted()))
     }
 
     /** Asks for the device fingerprint, face, PIN or pattern. */
