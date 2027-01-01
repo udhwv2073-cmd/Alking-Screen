@@ -104,6 +104,18 @@ const MESSAGES: Record<string, { de: string; ar: string }> = {
     de: 'Geräteton nicht verfügbar; die Aufnahme läuft ohne ihn.',
     ar: 'صوت الجهاز غير متاح، فيستمر التسجيل من دونه.',
   },
+  'This phone cannot record at the chosen quality, so a lower one is used.': {
+    de: 'Dieses Handy schafft die gewählte Qualität nicht; es wird eine niedrigere verwendet.',
+    ar: 'هاتفك لا يدعم الجودة المختارة، فاستُخدمت جودة أقل.',
+  },
+  'The phone was overloaded, so the video quality was lowered.': {
+    de: 'Das Handy war überlastet, daher wurde die Videoqualität gesenkt.',
+    ar: 'كان الهاتف تحت ضغط، فخُفضت جودة الفيديو.',
+  },
+  'Another app is using the microphone, so your voice is not recorded.': {
+    de: 'Eine andere App nutzt das Mikrofon, deine Stimme wird nicht aufgenommen.',
+    ar: 'تطبيق آخر يستخدم الميكروفون، فصوتك لا يُسجَّل.',
+  },
   'Notification permission denied; recording status notification may be hidden.': {
     de: 'Benachrichtigungen sind aus; die Anzeige zur Aufnahme fehlt eventuell.',
     ar: 'الإشعارات غير مسموحة، فقد لا يظهر إشعار التسجيل.',

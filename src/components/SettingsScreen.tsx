@@ -25,6 +25,9 @@ interface SettingsScreenProps {
   onUpdateSettings: (patch: Partial<ScreenRecorderSettings>) => void;
   onToggleOverlay: (key: 'floatingControls' | 'cameraBubble') => void;
   onToggleLibraryLock: () => void;
+  /** Null where it is unknown or does not apply. */
+  batteryUnrestricted: boolean | null;
+  onOpenBatterySettings: () => void;
   appVersion: string | null;
   /** Undefined where the app cannot update itself. */
   onCheckForUpdate?: () => void;
@@ -48,6 +51,8 @@ export function SettingsScreen({
   onUpdateSettings,
   onToggleOverlay,
   onToggleLibraryLock,
+  batteryUnrestricted,
+  onOpenBatterySettings,
   appVersion,
   onCheckForUpdate,
   onShowWelcome,
@@ -369,6 +374,23 @@ export function SettingsScreen({
             disabled={false}
             onToggle={() => onToggleLibraryLock()}
           />
+          {batteryUnrestricted !== null && (
+            <div className="border-t border-white/8 pt-4">
+              <p className="text-sm font-medium text-[#F4F5F7]">{t.settings.battery}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[#98A0AD]">
+                {batteryUnrestricted ? t.settings.batteryOk : t.settings.batteryDesc}
+              </p>
+              {!batteryUnrestricted && (
+                <button
+                  type="button"
+                  onClick={onOpenBatterySettings}
+                  className="mt-3 min-h-[44px] w-full rounded-xl border border-white/10 bg-[#151821] px-4 text-sm font-medium text-[#F4F5F7] hover:bg-white/12"
+                >
+                  {t.settings.batteryOpen}
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
 

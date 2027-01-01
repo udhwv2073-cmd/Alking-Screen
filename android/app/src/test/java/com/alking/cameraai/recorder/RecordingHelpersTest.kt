@@ -130,6 +130,48 @@ class RecordingHelpersTest {
     }
 
     @Test
+    fun captureFallsBackFromTheChosenSizeToLighterOnes() {
+        val all = captureLadder(1080, 2400, 1920, 60, 2) { true }
+        assertEquals(
+            listOf(CaptureSize(864, 1920, 60), CaptureSize(864, 1920, 30), CaptureSize(576, 1280, 30), CaptureSize(432, 960, 30)),
+            all
+        )
+        // An encoder limited to 720p at 30 frames.
+        val weak = captureLadder(1080, 2400, 1920, 60, 2) { maxOf(it.width, it.height) <= 1280 && it.fps <= 30 }
+        assertEquals(CaptureSize(576, 1280, 30), weak.first())
+        // Useless answers from the encoder are ignored instead of leaving nothing to try.
+        assertEquals(all, captureLadder(1080, 2400, 1920, 60, 2) { false })
+        // Never larger than the screen, and aligned when the encoder needs it.
+        assertEquals(CaptureSize(720, 1600, 30), captureLadder(720, 1600, 1920, 30, 16) { true }.first())
+        assertEquals(CaptureSize(1920, 864, 30), captureLadder(2400, 1080, 1920, 30, 16) { true }.first())
+    }
+
+    @Test
+    fun measuredSpeedDecidesWhatTheEncoderCanDo() {
+        // A phone measured at 40 frames must not be asked for 60.
+        assertEquals(false, isFastEnough(60, 40.0))
+        assertEquals(true, isFastEnough(30, 40.0))
+        assertEquals(true, isFastEnough(60, 55.0))
+        assertEquals(true, isFastEnough(60, null))
+    }
+
+    @Test
+    fun qualityDropsOnlyAfterSecondsOfOverload() {
+        fun drops(seconds: Int, delayUs: (Long) -> Long, behind: Boolean = false): Int {
+            val guard = LoadGuard()
+            return (0L until seconds * 30L).count { frame ->
+                val now = frame * 33_333L
+                guard.onFrame(delayUs(now), now, behind)
+            }
+        }
+        assertEquals(0, drops(60, { 60_000L }))
+        // One loading screen that stalls the phone for two seconds is not a reason.
+        assertEquals(0, drops(60, { if (it in 10_000_000L..12_000_000L) 900_000L else 60_000L }))
+        assertEquals(1, drops(7, { 400_000L }))
+        assertEquals(1, drops(7, { 0L }, behind = true))
+    }
+
+    @Test
     fun removingAPartKeepsBothSidesAndDropsSlivers() {
         assertEquals(listOf(0L..2_000L, 5_000L..9_000L), RecordingEditor.keptParts(9_000L, 2_000L..5_000L))
         assertEquals(listOf(5_000L..9_000L), RecordingEditor.keptParts(9_000L, 0L..5_000L))

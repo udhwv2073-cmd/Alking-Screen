@@ -22,4 +22,7 @@
     <string name="edit_failed">تعذرت معالجة الفيديو</string>
     <string name="edit_cancel">إلغاء</string>
     <string name="edit_busy">أنهِ معالجة الفيديو أو ألغها أولًا.</string>
+    <string name="notice_lower_size">خُفضت الجودة لتناسب هاتفك</string>
+    <string name="notice_overloaded">الهاتف تحت ضغط، فخُفضت الجودة</string>
+    <string name="notice_mic_taken">تطبيق آخر يستخدم الميكروفون، وصوتك لا يُسجَّل</string>
 </resources>

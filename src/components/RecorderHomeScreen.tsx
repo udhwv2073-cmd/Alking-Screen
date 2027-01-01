@@ -362,7 +362,7 @@ export function RecorderHomeScreen({
           {!isActive && capabilities.supportsScreenCapture && (
             <div className="mt-5 w-full text-start">
               <p className="mb-2 text-[11px] text-[#98A0AD]">{t.presets.label}</p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {(Object.keys(RECORDING_PRESETS) as PresetId[]).map((id) => {
                   const active = activePreset(settings) === id;
                   return (

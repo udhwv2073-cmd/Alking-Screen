@@ -9,7 +9,9 @@ The project has been converted into a **dedicated mobile screen recorder** with 
 - **Native Wrapper**: Capacitor (`capacitor.config.ts`) wrapping the compiled `dist/` bundle.
 - **Real Engines**:
   - **Android (`native/android/`)**: `MediaProjection` + `ScreenRecordForegroundService` (foreground service notification with Pause/Resume/Stop actions, rotation listener, resolution scaling, low-storage guard, `MediaMetadataRetriever` thumbnails, `FileProvider` sharing). Supporting files:
-    - `ScreenCaptureEncoder.kt`: H.264 + AAC encoder for every session on Android 10+ (device audio, microphone, both, or none); `MediaRecorder` handles older versions and is the fallback.
+    - `ScreenCaptureEncoder.kt`: H.264 + AAC encoder for every session on Android 10+ (device audio, microphone, both, or none); `MediaRecorder` handles older versions and is the fallback. `switchTo()` continues in a second file when the screen turns sideways.
+    - `CapturePlan.kt`: reads the H.264 encoder's limits, lists the sizes to try from the chosen one down to 960 px, and decides when a running recording is overloaded.
+    - `QueuedMp4Writer.kt`: writes samples on its own thread, so slow storage does not hold up the encoders. It waits when full and never drops samples.
     - `CrashSafeMp4.kt`: MP4 writer that notes each sample in a `.mp4.idx` journal. `recoverInterruptedRecordings()` finishes `.mp4.part` files from that journal when the library is listed.
     - `EditWork.kt`: runs one long edit or transcription at a time in a foreground service, with progress and cancel; also records voice-overs.
     - `EditOverlays.kt`: draws text and arrows into the video.

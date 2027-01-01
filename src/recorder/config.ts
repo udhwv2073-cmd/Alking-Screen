@@ -33,10 +33,19 @@ export const DEFAULT_RECORDER_SETTINGS: ScreenRecorderSettings = {
 
 export const MAX_VOLUME = 200;
 
-export type PresetId = 'game' | 'lesson' | 'small';
+export type PresetId = 'heavyGame' | 'game' | 'lesson' | 'small';
 
 /** Only what the preset is about; every other setting stays as the user left it. */
 export const RECORDING_PRESETS: Record<PresetId, Partial<ScreenRecorderSettings>> = {
+  // About a quarter of the work of `game`, for phones that already struggle with the game itself.
+  heavyGame: {
+    resolution: '720p',
+    fps: 30,
+    quality: 'high',
+    includeInternalAudio: true,
+    includeMicrophone: false,
+    orientation: 'landscape',
+  },
   game: {
     resolution: '1080p',
     fps: 60,

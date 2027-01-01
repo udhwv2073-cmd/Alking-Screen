@@ -26,4 +26,7 @@
     <string name="edit_failed">The video could not be processed</string>
     <string name="edit_cancel">Cancel</string>
     <string name="edit_busy">Finish or cancel the video processing first.</string>
+    <string name="notice_lower_size">Quality lowered for this phone</string>
+    <string name="notice_overloaded">The phone is overloaded, so the quality was lowered</string>
+    <string name="notice_mic_taken">Another app uses the microphone: your voice is not recorded</string>
 </resources>
